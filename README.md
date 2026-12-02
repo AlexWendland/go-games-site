@@ -41,7 +41,26 @@ git update-index --assume-unchanged ui/dist/.gitkeep
 
 This will leave the .gitkeep file untracked as make will delete it upon clean.
 
+## Game flow
+
+The flow of a game will be as follows:
+
+1. Host makes the game which opens a lobby.
+
+2. In the lobby the host can change settings for the game, including lower player numbers if there are not already too many people in the game.
+
+3. During this lobby period users can join the game switch position, change their personal options and declare they are ready.
+
+4. Host can start a game once all players are ready - which moves onto the main game.
+
+5. In the main game if players disconnect and reconnect then they join back into the same position.
+
+6. The games are timer driven and if a player doesn't make a choice there has to be a preset resolution for that.
+
+7. Game actions should be stored so players can replay the game from any ones position.
+
 ## Todo
 
 - [ ] Add game AI stuff
 - [ ] Handle old games - don't start up a new room but design a flow to just send the old states so people can replay them.
+- [ ] Personal player settings in the lobby (e.g. colour, display preferences) — the lobby action format supports this via the `Data` field, just needs new action types and UI.

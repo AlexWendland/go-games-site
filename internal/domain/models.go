@@ -21,7 +21,6 @@ type Session struct {
 
 type PlayerId struct {
 	UserId string
-	IsAi   bool
 }
 
 type PlayerPosition struct {

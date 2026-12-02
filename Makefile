@@ -23,10 +23,13 @@ generate: ui-build
 	oapi-codegen --config oapi-codegen.yaml internal/api/openapi.yaml
 	cd ui && npx openapi-typescript ../internal/api/openapi.yaml -o src/api/types.ts
 
-# Go linting
-lint:
+# Go formatting
+fmt:
 	fd -e go --exec goimports -w
 	go fmt ./...
+
+# Go linting
+lint: fmt
 	go vet ./...
 	go mod tidy
 	golangci-lint run ./...
