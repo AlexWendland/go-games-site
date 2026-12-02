@@ -7,9 +7,8 @@ import (
 )
 
 const (
-	MoveAction = iota
-	LobbyAction
-	AiAction
+	LobbyAction = iota
+	StartAction
 )
 
 type GameAction struct {
@@ -29,10 +28,18 @@ type GameUpdate struct {
 }
 
 type LobbyActionPayload struct {
-	Action   string                      `json:"action"`
+	Action string          `json:"action"`
+	Data   json.RawMessage `json:"data"`
+}
+
+type JoinLeaveData struct {
 	Position domain.PlayerPositionNumber `json:"position"`
 }
 
 type LobbyUpdatePayload struct {
 	Players []domain.PlayerPosition `json:"players"`
+}
+
+type SettingsUpdatePayload struct {
+	Settings json.RawMessage `json:"settings"`
 }

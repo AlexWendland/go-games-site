@@ -9,14 +9,15 @@ const (
 	// Game event keys in DB
 	MoveGameEvent  = "move"
 	LobbyGameEvent = "lobby"
-	AiGameEvent    = "ai"
 
 	// Update types in json
-	StateUpdateType = "state"
-	LobbyUpdateType = "lobby"
-	ErrorUpdateType = "error"
+	StateUpdateType    = "state"
+	LobbyUpdateType    = "lobby"
+	SettingsUpdateType = "settings"
+	ErrorUpdateType    = "error"
 
 	// Game status
+	LobbyGameStatus    = "lobby"
 	OpenGameStatus     = "open"
 	FinishedGameStatus = "finished"
 )

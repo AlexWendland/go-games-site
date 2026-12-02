@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
-	"time"
 
 	"github.com/AlexWendland/go-games-site/internal/domain"
 )
@@ -15,27 +14,17 @@ const (
 	ChannelSize = 20
 )
 
-type Game interface {
-	MakeMove(playerPosition domain.PlayerPositionNumber, moveData json.RawMessage) error
-	GetPublicState() json.RawMessage
-	GetPlayerState(playerPosition domain.PlayerPositionNumber) json.RawMessage
-	GetSaveState() json.RawMessage
-	GetGameStatus() string
-	SetGameState(gameState json.RawMessage)
+type GameSettings interface {
 	GetMaxPlayers() domain.PlayerPositionNumber
+	// ValidateSettings checks proposed settings without mutating state.
+	ValidateSettings(proposed json.RawMessage) error
+	ApplySettings(proposed json.RawMessage)
+	GetSettings() json.RawMessage
 }
 
-type GameDbService interface {
-	SaveGameEvent(ctx context.Context, gameId string, position domain.PlayerPositionNumber, sequenceNumber int, payload json.RawMessage, createdAt time.Time) error
-	SaveGameState(ctx context.Context, gameId string, updateTime time.Time, newState json.RawMessage, gameStatus string) error
-	MarkPlayerJoined(ctx context.Context, gameId string, positionToAdd domain.PlayerPosition, joinTime time.Time) error
-	MarkPlayerLeft(ctx context.Context, gameId string, positionToRemove domain.PlayerPosition, leaveTime time.Time) error
-	GetCurrentPlayerPositions(ctx context.Context, gameId string) ([]domain.PlayerPosition, error)
-	// TODO: Define some type to represent an AI player so we can start them.
-	GetCurrentAiPlayers(ctx context.Context, gameId string) []string
-	GetCurrentEventCount(ctx context.Context, gameId string) (int, error)
-	WithTx(ctx context.Context, fn func(GameDbService) error) error
-}
+// OnStartFunc is called when the host starts the game. The lobby passes its
+// frozen position map and current settings so the caller can create a Match.
+type OnStartFunc func(positions map[domain.PlayerPositionNumber]domain.PlayerId, settings json.RawMessage)
 
 type Subscriber struct {
 	player  domain.PlayerId
@@ -43,46 +32,33 @@ type Subscriber struct {
 }
 
 type Lobby struct {
-	game             Game
+	game             GameSettings
 	gameId           string
 	inputChannel     chan GameAction
-	dbService        GameDbService
+	onStart          OnStartFunc
 	subscribers      map[int]Subscriber
 	positionToPlayer map[domain.PlayerPositionNumber]domain.PlayerId
-	eventCount       int
+	messageCount     int
 	subCount         int
 	cancel           func()
 	subMutex         sync.Mutex
 }
 
-func CreateLobby(ctx context.Context, game Game, gameId string, db GameDbService) (*Lobby, error) {
-	// Populate player positions based on the database
-	positions, err := db.GetCurrentPlayerPositions(ctx, gameId)
-	if err != nil {
-		return nil, domain.ErrDatabase
+func CreateLobby(gameId string, game GameSettings, onStart OnStartFunc) *Lobby {
+	return &Lobby{
+		game:             game,
+		gameId:           gameId,
+		inputChannel:     make(chan GameAction, ChannelSize),
+		onStart:          onStart,
+		subscribers:      make(map[int]Subscriber),
+		positionToPlayer: make(map[domain.PlayerPositionNumber]domain.PlayerId),
 	}
-	positionToPlayer, err := createPlayerPositionMap(positions)
-	if err != nil {
-		slog.Error("inconsistent player positions detected", "gameId", gameId, "positions", positions)
-		return nil, domain.ErrInternal
-	}
-	subscribers := make(map[int]Subscriber)
-	var subCount = 0
-	// TODO: Add startup for AI players here if it is the right place
-
-	currentEventCount, err := db.GetCurrentEventCount(ctx, gameId)
-	if err != nil {
-		return nil, domain.ErrDatabase
-	}
-
-	return &Lobby{game: game, gameId: gameId, inputChannel: make(chan GameAction, ChannelSize), dbService: db, subscribers: subscribers, positionToPlayer: positionToPlayer, eventCount: currentEventCount, subCount: subCount}, nil
 }
 
 func (l *Lobby) GetInputChannel() chan<- GameAction {
 	return l.inputChannel
 }
 
-// Start up the server
 func (l *Lobby) Serve(ctx context.Context, onShutdown func()) {
 	gameCtx, cancel := context.WithCancel(ctx)
 	l.cancel = cancel
@@ -93,12 +69,11 @@ func (l *Lobby) Serve(ctx context.Context, onShutdown func()) {
 			return
 		case message := <-l.inputChannel:
 			switch message.ActionType {
-			case MoveAction:
-				l.handleMoveAction(gameCtx, message.UserId, message.ActionPayload)
 			case LobbyAction:
-				l.handleLobbyAction(gameCtx, message.UserId, message.ActionPayload)
-			case AiAction:
-				l.handleAiAction(gameCtx, message.UserId, message.ActionPayload)
+				l.handleLobbyAction(message.UserId, message.ActionPayload)
+			case StartAction:
+				l.handleStartAction(message.UserId)
+				return
 			default:
 				slog.Error("Invalid action", "gameId", l.gameId, "action", message)
 			}
@@ -111,7 +86,6 @@ func (l *Lobby) AddSubscriber(playerId domain.PlayerId) (<-chan json.RawMessage,
 	defer l.subMutex.Unlock()
 
 	id := l.subCount
-	// Use buffered channel in case of slow reader
 	subscriberChannel := make(chan json.RawMessage, ChannelSize)
 	l.subscribers[id] = Subscriber{
 		player:  playerId,
@@ -132,17 +106,12 @@ func (l *Lobby) RemoveSubscriber(subId int) {
 	close(subscriber.channel)
 	delete(l.subscribers, subId)
 
-	// Check if there are no human subscribers if so close the context.
 	if l.cancel == nil {
 		return
 	}
-
-	for _, subscriber := range l.subscribers {
-		if !subscriber.player.IsAi {
-			return
-		}
+	if len(l.subscribers) == 0 {
+		l.cancel()
 	}
-	l.cancel()
 }
 
 func (l *Lobby) getPlayerPosition(targetPlayer domain.PlayerId) (domain.PlayerPositionNumber, bool) {
@@ -155,97 +124,16 @@ func (l *Lobby) getPlayerPosition(targetPlayer domain.PlayerId) (domain.PlayerPo
 	return zero, false
 }
 
-func createPlayerPositionMap(positions []domain.PlayerPosition) (map[domain.PlayerPositionNumber]domain.PlayerId, error) {
-	output := make(map[domain.PlayerPositionNumber]domain.PlayerId)
-	seen := make(map[domain.PlayerId]bool)
-	for _, playerPosition := range positions {
-
-		// If position already exists exit
-		if _, ok := output[playerPosition.Position]; ok {
-			return nil, domain.ErrInternal
-		}
-		// If player already assigned exit
-		if seen[playerPosition.Player] {
-			return nil, domain.ErrInternal
-		}
-		seen[playerPosition.Player] = true
-		output[playerPosition.Position] = playerPosition.Player
-	}
-	return output, nil
-}
-
-func (l *Lobby) handleMoveAction(ctx context.Context, userId domain.PlayerId, payload json.RawMessage) {
-	playerPosition, ok := l.getPlayerPosition(userId)
-	if !ok {
-		slog.Info("user made move without being in game", "gameId", l.gameId, "userId", userId)
-		l.sendErrorToUser(userId, l.eventCount, "can not make move without being in the game")
-		return
-	}
-
-	// Checkpoint to roll back if saving to the DB fails
-	checkpoint := l.game.GetSaveState()
-
-	err := l.game.MakeMove(playerPosition, payload)
-	if err != nil {
-		slog.Info("user made invalid move", "gameId", l.gameId, "userId", userId, "payload", payload)
-		l.sendErrorToUser(userId, l.eventCount, "tried to make invalid move")
-		return
-	}
-
-	newState := l.game.GetSaveState()
-	gameStatus := l.game.GetGameStatus()
-	timeOfChange := time.Now()
-	sequenceNumber := l.eventCount
-
-	err = l.dbService.WithTx(ctx, func(db GameDbService) error {
-		err := db.SaveGameState(ctx, l.gameId, timeOfChange, newState, gameStatus)
-		if err != nil {
-			return err
-		}
-		return db.SaveGameEvent(ctx, l.gameId, playerPosition, l.eventCount, payload, timeOfChange)
-	})
-	if err != nil {
-		// Perform roll back
-		l.game.SetGameState(checkpoint)
-		l.sendErrorToUser(userId, l.eventCount, "internal server error")
-		return
-	}
-	l.eventCount++
-
-	l.broadcast(sequenceNumber, domain.StateUpdateType, func(player domain.PlayerId) json.RawMessage {
-		position, ok := l.getPlayerPosition(player)
-		if !ok {
-			return l.game.GetPublicState()
-		}
-		return l.game.GetPlayerState(position)
-	})
-}
-
-func (l *Lobby) handleJoinLobbyAction(ctx context.Context, userId domain.PlayerId, position domain.PlayerPositionNumber) error {
+func (l *Lobby) handleJoinLobbyAction(userId domain.PlayerId, position domain.PlayerPositionNumber) error {
 	if _, ok := l.positionToPlayer[position]; ok {
-		l.sendErrorToUser(userId, l.eventCount, fmt.Sprintf("position %d already taken", position))
+		l.sendErrorToUser(userId, l.messageCount, fmt.Sprintf("position %d already taken", position))
 		return domain.ErrUserError
 	}
 	if position >= l.game.GetMaxPlayers() {
-		l.sendErrorToUser(userId, l.eventCount, fmt.Sprintf("position %d exceeds max players %d", position, l.game.GetMaxPlayers()))
+		l.sendErrorToUser(userId, l.messageCount, fmt.Sprintf("position %d exceeds max players %d", position, l.game.GetMaxPlayers()))
 		return domain.ErrUserError
 	}
-	actionTime := time.Now()
 	oldPosition, wasInGame := l.getPlayerPosition(userId)
-	err := l.dbService.WithTx(ctx, func(tx GameDbService) error {
-		if wasInGame {
-			err := tx.MarkPlayerLeft(ctx, l.gameId, domain.PlayerPosition{Position: oldPosition, Player: userId}, actionTime)
-			if err != nil {
-				return err
-			}
-		}
-		return tx.MarkPlayerJoined(ctx, l.gameId, domain.PlayerPosition{Position: position, Player: userId}, actionTime)
-	})
-	if err != nil {
-		l.sendErrorToUser(userId, l.eventCount, "database error please try again")
-		slog.Warn("database error to join lobby", "gameId", l.gameId, "position", position, "player", userId)
-		return err
-	}
 	if wasInGame {
 		delete(l.positionToPlayer, oldPosition)
 		slog.Debug("player left position", "gameId", l.gameId, "position", oldPosition, "player", userId)
@@ -255,65 +143,93 @@ func (l *Lobby) handleJoinLobbyAction(ctx context.Context, userId domain.PlayerI
 	return nil
 }
 
-func (l *Lobby) handleLeaveLobbyAction(ctx context.Context, userId domain.PlayerId, position domain.PlayerPositionNumber) error {
+func (l *Lobby) handleLeaveLobbyAction(userId domain.PlayerId, position domain.PlayerPositionNumber) error {
 	playerCurrentPosition, isInGame := l.getPlayerPosition(userId)
 	if !isInGame || playerCurrentPosition != position {
-		l.sendErrorToUser(userId, l.eventCount, fmt.Sprintf("player is not in position %d", position))
+		l.sendErrorToUser(userId, l.messageCount, fmt.Sprintf("player is not in position %d", position))
 		return domain.ErrUserError
-	}
-	err := l.dbService.MarkPlayerLeft(ctx, l.gameId, domain.PlayerPosition{Position: position, Player: userId}, time.Now())
-	if err != nil {
-		slog.Warn("database error to leave lobby", "gameId", l.gameId, "position", position, "player", userId)
-		return err
 	}
 	delete(l.positionToPlayer, position)
 	slog.Debug("player left position", "gameId", l.gameId, "position", position, "player", userId)
 	return nil
 }
 
-// Structure of the lobby action.
+// handleLobbyAction expects payload:
 //
-//	{
-//		"action" : "join/leave",
-//		"position" : 0/1/...
-//	}
-func (l *Lobby) handleLobbyAction(ctx context.Context, userId domain.PlayerId, payload json.RawMessage) {
+//	{"action": "join"/"leave"/"settings"/..., "data": {...}}
+func (l *Lobby) handleLobbyAction(userId domain.PlayerId, payload json.RawMessage) {
 	var action LobbyActionPayload
 	if err := json.Unmarshal(payload, &action); err != nil {
-		l.sendErrorToUser(userId, l.eventCount, "invalid lobby action payload")
+		l.sendErrorToUser(userId, l.messageCount, "invalid lobby action payload")
 		return
 	}
-	var err error
 	switch action.Action {
 	case "join":
-		err = l.handleJoinLobbyAction(ctx, userId, action.Position)
+		var data JoinLeaveData
+		if err := json.Unmarshal(action.Data, &data); err != nil {
+			l.sendErrorToUser(userId, l.messageCount, "invalid join data")
+			return
+		}
+		if err := l.handleJoinLobbyAction(userId, data.Position); err != nil {
+			return
+		}
 	case "leave":
-		err = l.handleLeaveLobbyAction(ctx, userId, action.Position)
+		var data JoinLeaveData
+		if err := json.Unmarshal(action.Data, &data); err != nil {
+			l.sendErrorToUser(userId, l.messageCount, "invalid leave data")
+			return
+		}
+		if err := l.handleLeaveLobbyAction(userId, data.Position); err != nil {
+			return
+		}
+	case "settings":
+		l.handleSettingsAction(userId, action.Data)
+		return
 	default:
-		l.sendErrorToUser(userId, l.eventCount, "invalid lobby action")
-		err = domain.ErrUserError
-	}
-	if err != nil {
+		l.sendErrorToUser(userId, l.messageCount, "invalid lobby action")
 		return
 	}
-	// Create lobby payload
+	// Only join/leave reach here — broadcast updated positions.
 	var lobbyPlayers []domain.PlayerPosition
 	for position, player := range l.positionToPlayer {
 		lobbyPlayers = append(lobbyPlayers, domain.PlayerPosition{Position: position, Player: player})
 	}
 	lobbyPayload, err := json.Marshal(LobbyUpdatePayload{lobbyPlayers})
 	if err != nil {
-		slog.Error("failed to marshal lobby messages to send to users", "gameId", l.gameId)
+		slog.Error("failed to marshal lobby update", "gameId", l.gameId)
 		return
 	}
-	l.broadcast(l.eventCount, domain.LobbyUpdateType, func(player domain.PlayerId) json.RawMessage {
+	l.broadcast(l.messageCount, domain.LobbyUpdateType, func(domain.PlayerId) json.RawMessage {
 		return lobbyPayload
 	})
-	l.eventCount++
+	l.messageCount++
 }
 
-func (l *Lobby) handleAiAction(context context.Context, userId domain.PlayerId, payload json.RawMessage) {
-	// TODO: Implement this if this is the right place for it.
+func (l *Lobby) handleSettingsAction(userId domain.PlayerId, data json.RawMessage) {
+	if err := l.game.ValidateSettings(data); err != nil {
+		l.sendErrorToUser(userId, l.messageCount, fmt.Sprintf("invalid settings: %s", err.Error()))
+		return
+	}
+	l.game.ApplySettings(data)
+	settingsPayload, err := json.Marshal(SettingsUpdatePayload{Settings: l.game.GetSettings()})
+	if err != nil {
+		slog.Error("failed to marshal settings update", "gameId", l.gameId)
+		return
+	}
+	l.broadcast(l.messageCount, domain.SettingsUpdateType, func(domain.PlayerId) json.RawMessage {
+		return settingsPayload
+	})
+	l.messageCount++
+}
+
+func (l *Lobby) handleStartAction(userId domain.PlayerId) {
+	// TODO: validate userId is the host and all players are ready.
+	slog.Info("game starting", "gameId", l.gameId, "startedBy", userId)
+	positions := make(map[domain.PlayerPositionNumber]domain.PlayerId, len(l.positionToPlayer))
+	for pos, player := range l.positionToPlayer {
+		positions[pos] = player
+	}
+	l.onStart(positions, l.game.GetSettings())
 }
 
 func (l *Lobby) broadcast(sequenceNumber int, messageType string, payloadFor func(domain.PlayerId) json.RawMessage) {
