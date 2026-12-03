@@ -250,9 +250,10 @@ func (h Handler) GetUser(w http.ResponseWriter, r *http.Request) {
 
 // Entry point
 
-func ApiHandler(cfg *config.Config, authService AuthService, userService UserService) http.Handler {
+func ApiHandler(cfg *config.Config, authService AuthService, userService UserService, gameManager GameManager) http.Handler {
 	apiRouter := http.NewServeMux()
 	h := Handler{cfg, authService, userService}
+	g := &GameHandler{authService, gameManager}
 
 	// Docs page
 	apiRouter.Handle("/docs/", http.StripPrefix("/docs", swaggerUIHandler()))
@@ -266,6 +267,11 @@ func ApiHandler(cfg *config.Config, authService AuthService, userService UserSer
 	apiRouter.HandleFunc("GET /user", h.GetUser)
 	apiRouter.HandleFunc("POST /user", h.CreateUser)
 	apiRouter.Handle("PUT /user", authService.AuthMiddleware(http.HandlerFunc(h.UpdateUser)))
+
+	// Game routes
+	apiRouter.Handle("POST /lobby", authService.AuthMiddleware(http.HandlerFunc(g.CreateLobby)))
+	apiRouter.Handle("GET /lobby/{lobby_id}/ws", authService.AuthMiddleware(http.HandlerFunc(g.LobbyWebSocket)))
+	apiRouter.Handle("GET /match/{match_id}/ws", authService.AuthMiddleware(http.HandlerFunc(g.MatchWebSocket)))
 
 	return apiRouter
 }
