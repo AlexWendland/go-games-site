@@ -15,7 +15,13 @@ const (
 )
 
 type Game interface {
+	// Initialize is called once by the match before the event loop starts.
+	// The game stores the scheduler and uses it to manage its own timed events.
+	Initialize(scheduler domain.EventScheduler)
 	MakeMove(playerPosition domain.PlayerPositionNumber, moveData json.RawMessage) error
+	// HandleTimedEvent is called when a timer the game scheduled fires.
+	// Returns an error if the event is a no-op (e.g. a stale timer).
+	HandleTimedEvent(eventID string) error
 	GetPublicState() json.RawMessage
 	GetPlayerState(playerPosition domain.PlayerPositionNumber) json.RawMessage
 	GetSaveState() json.RawMessage
@@ -23,11 +29,20 @@ type Game interface {
 	SetGameState(gameState json.RawMessage)
 }
 
+// GameActionRecord captures everything about a single game action for persistence.
+// Position is nil for system-triggered actions such as timeout moves.
+type GameActionRecord struct {
+	Position       *domain.PlayerPositionNumber
+	SequenceNumber int
+	Payload        json.RawMessage
+	NewState       json.RawMessage
+	GameStatus     string
+	CreatedAt      time.Time
+}
+
 type MatchDbService interface {
-	SaveGameEvent(ctx context.Context, gameId string, position domain.PlayerPositionNumber, sequenceNumber int, payload json.RawMessage, createdAt time.Time) error
-	SaveGameState(ctx context.Context, gameId string, updateTime time.Time, newState json.RawMessage, gameStatus string) error
+	SaveGameAction(ctx context.Context, gameId string, record GameActionRecord) error
 	GetCurrentEventCount(ctx context.Context, gameId string) (int, error)
-	WithTx(ctx context.Context, fn func(MatchDbService) error) error
 }
 
 type Subscriber struct {
@@ -72,6 +87,8 @@ func (m *Match) Serve(ctx context.Context, onShutdown func()) {
 	matchCtx, cancel := context.WithCancel(ctx)
 	m.cancel = cancel
 	defer onShutdown()
+	scheduler := newMatchScheduler(m.inputChannel, matchCtx.Done())
+	m.game.Initialize(scheduler)
 	for {
 		select {
 		case <-matchCtx.Done():
@@ -80,6 +97,13 @@ func (m *Match) Serve(ctx context.Context, onShutdown func()) {
 			switch message.ActionType {
 			case MoveAction:
 				m.handleMoveAction(matchCtx, message.UserId, message.ActionPayload)
+			case TimedEventAction:
+				var eventID string
+				if err := json.Unmarshal(message.ActionPayload, &eventID); err != nil {
+					slog.Error("invalid timed event payload", "gameId", m.gameId, "payload", message.ActionPayload)
+					continue
+				}
+				m.handleTimedEvent(matchCtx, eventID)
 			default:
 				slog.Error("Invalid action", "gameId", m.gameId, "action", message)
 			}
@@ -145,16 +169,58 @@ func (m *Match) handleMoveAction(ctx context.Context, userId domain.PlayerId, pa
 	timeOfChange := time.Now()
 	sequenceNumber := m.eventCount
 
-	err = m.dbService.WithTx(ctx, func(db MatchDbService) error {
-		err := db.SaveGameState(ctx, m.gameId, timeOfChange, newState, gameStatus)
-		if err != nil {
-			return err
-		}
-		return db.SaveGameEvent(ctx, m.gameId, playerPosition, m.eventCount, payload, timeOfChange)
+	err = m.dbService.SaveGameAction(ctx, m.gameId, GameActionRecord{
+		Position:       &playerPosition,
+		SequenceNumber: sequenceNumber,
+		Payload:        payload,
+		NewState:       newState,
+		GameStatus:     gameStatus,
+		CreatedAt:      timeOfChange,
 	})
 	if err != nil {
 		m.game.SetGameState(checkpoint)
 		m.sendErrorToUser(userId, m.eventCount, "internal server error")
+		return
+	}
+	m.eventCount++
+
+	m.broadcast(sequenceNumber, domain.StateUpdateType, func(player domain.PlayerId) json.RawMessage {
+		position, ok := m.getPlayerPosition(player)
+		if !ok {
+			return m.game.GetPublicState()
+		}
+		return m.game.GetPlayerState(position)
+	})
+
+	if gameStatus == domain.FinishedGameStatus && m.cancel != nil {
+		m.cancel()
+	}
+}
+
+func (m *Match) handleTimedEvent(ctx context.Context, eventID string) {
+	checkpoint := m.game.GetSaveState()
+
+	if err := m.game.HandleTimedEvent(eventID); err != nil {
+		slog.Debug("timed event no-op", "gameId", m.gameId, "eventID", eventID, "err", err)
+		return
+	}
+
+	newState := m.game.GetSaveState()
+	gameStatus := m.game.GetGameStatus()
+	timeOfChange := time.Now()
+	sequenceNumber := m.eventCount
+	eventPayload, _ := json.Marshal(eventID)
+
+	if err := m.dbService.SaveGameAction(ctx, m.gameId, GameActionRecord{
+		Position:       nil,
+		SequenceNumber: sequenceNumber,
+		Payload:        eventPayload,
+		NewState:       newState,
+		GameStatus:     gameStatus,
+		CreatedAt:      timeOfChange,
+	}); err != nil {
+		m.game.SetGameState(checkpoint)
+		slog.Error("failed to save state after timed event", "gameId", m.gameId, "eventID", eventID)
 		return
 	}
 	m.eventCount++

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/AlexWendland/go-games-site/internal/domain"
 )
@@ -18,16 +17,31 @@ var (
 // --- Stubs ---
 
 type GameStub struct {
-	makeMove       func(playerPosition domain.PlayerPositionNumber, moveData json.RawMessage) error
-	getPublicState func() json.RawMessage
-	getPlayerState func(playerPosition domain.PlayerPositionNumber) json.RawMessage
-	getSaveState   func() json.RawMessage
-	getGameStatus  func() string
-	setGameState   func(gameState json.RawMessage)
+	initialize       func(scheduler domain.EventScheduler)
+	makeMove         func(playerPosition domain.PlayerPositionNumber, moveData json.RawMessage) error
+	handleTimedEvent func(eventID string) error
+	getPublicState   func() json.RawMessage
+	getPlayerState   func(playerPosition domain.PlayerPositionNumber) json.RawMessage
+	getSaveState     func() json.RawMessage
+	getGameStatus    func() string
+	setGameState     func(gameState json.RawMessage)
+}
+
+func (g GameStub) Initialize(scheduler domain.EventScheduler) {
+	if g.initialize != nil {
+		g.initialize(scheduler)
+	}
 }
 
 func (g GameStub) MakeMove(playerPosition domain.PlayerPositionNumber, moveData json.RawMessage) error {
 	return g.makeMove(playerPosition, moveData)
+}
+
+func (g GameStub) HandleTimedEvent(eventID string) error {
+	if g.handleTimedEvent != nil {
+		return g.handleTimedEvent(eventID)
+	}
+	return nil
 }
 
 func (g GameStub) GetPublicState() json.RawMessage {
@@ -51,47 +65,33 @@ func (g GameStub) SetGameState(gameState json.RawMessage) {
 }
 
 type MatchDbServiceStub struct {
-	saveGameEvent        func(ctx context.Context, gameId string, position domain.PlayerPositionNumber, sequenceNumber int, payload json.RawMessage, createdAt time.Time) error
-	saveGameState        func(ctx context.Context, gameId string, updateTime time.Time, newState json.RawMessage, gameStatus string) error
+	saveGameAction       func(ctx context.Context, gameId string, record GameActionRecord) error
 	getCurrentEventCount func(ctx context.Context, gameId string) (int, error)
-	withTx               func(ctx context.Context, fn func(MatchDbService) error) error
 }
 
-func (s MatchDbServiceStub) SaveGameEvent(ctx context.Context, gameId string, position domain.PlayerPositionNumber, sequenceNumber int, payload json.RawMessage, createdAt time.Time) error {
-	return s.saveGameEvent(ctx, gameId, position, sequenceNumber, payload, createdAt)
-}
-
-func (s MatchDbServiceStub) SaveGameState(ctx context.Context, gameId string, updateTime time.Time, newState json.RawMessage, gameStatus string) error {
-	return s.saveGameState(ctx, gameId, updateTime, newState, gameStatus)
+func (s MatchDbServiceStub) SaveGameAction(ctx context.Context, gameId string, record GameActionRecord) error {
+	if s.saveGameAction != nil {
+		return s.saveGameAction(ctx, gameId, record)
+	}
+	return nil
 }
 
 func (s MatchDbServiceStub) GetCurrentEventCount(ctx context.Context, gameId string) (int, error) {
-	return s.getCurrentEventCount(ctx, gameId)
-}
-
-func (s MatchDbServiceStub) WithTx(ctx context.Context, fn func(MatchDbService) error) error {
-	return s.withTx(ctx, fn)
+	if s.getCurrentEventCount != nil {
+		return s.getCurrentEventCount(ctx, gameId)
+	}
+	return 0, nil
 }
 
 // --- Helpers ---
 
-// makePassthroughDb builds a MatchDbServiceStub whose WithTx executes the callback
-// against itself, returning saveStateErr from SaveGameState and saveEventErr from SaveGameEvent.
-func makePassthroughDb(saveStateErr, saveEventErr error) MatchDbServiceStub {
-	var db MatchDbServiceStub
-	db = MatchDbServiceStub{
-		withTx: func(ctx context.Context, fn func(MatchDbService) error) error {
-			return fn(db)
+// makePassthroughDb builds a MatchDbServiceStub that returns saveErr from SaveGameAction.
+func makePassthroughDb(saveErr error) MatchDbServiceStub {
+	return MatchDbServiceStub{
+		saveGameAction: func(_ context.Context, _ string, _ GameActionRecord) error {
+			return saveErr
 		},
-		saveGameState: func(_ context.Context, _ string, _ time.Time, _ json.RawMessage, _ string) error {
-			return saveStateErr
-		},
-		saveGameEvent: func(_ context.Context, _ string, _ domain.PlayerPositionNumber, _ int, _ json.RawMessage, _ time.Time) error {
-			return saveEventErr
-		},
-		getCurrentEventCount: func(_ context.Context, _ string) (int, error) { return 0, nil },
 	}
-	return db
 }
 
 // makeCountingGameStub creates a GameStub backed by an integer counter.
@@ -302,22 +302,9 @@ func Test_handleMoveAction(t *testing.T) {
 		}
 	})
 
-	t.Run("SaveGameState failure rolls back game state", func(t *testing.T) {
+	t.Run("SaveGameAction failure rolls back game state", func(t *testing.T) {
 		statePtr, game := makeCountingGameStub(0, domain.OpenGameStatus)
-		m := makeMatch(game, makePassthroughDb(domain.ErrDatabase, nil))
-		ch, _ := m.AddSubscriber(Player1)
-
-		m.handleMoveAction(ctx, Player1, validMove)
-
-		assertErrorMessage(t, ch, 3, "internal server error")
-		if *statePtr != 0 {
-			t.Errorf("state = %d, want 0 (rolled back)", *statePtr)
-		}
-	})
-
-	t.Run("SaveGameEvent failure rolls back game state", func(t *testing.T) {
-		statePtr, game := makeCountingGameStub(0, domain.OpenGameStatus)
-		m := makeMatch(game, makePassthroughDb(nil, domain.ErrDatabase))
+		m := makeMatch(game, makePassthroughDb(domain.ErrDatabase))
 		ch, _ := m.AddSubscriber(Player1)
 
 		m.handleMoveAction(ctx, Player1, validMove)
@@ -330,7 +317,7 @@ func Test_handleMoveAction(t *testing.T) {
 
 	t.Run("successful move broadcasts player-specific state", func(t *testing.T) {
 		statePtr, game := makeCountingGameStub(0, domain.OpenGameStatus)
-		m := makeMatch(game, makePassthroughDb(nil, nil))
+		m := makeMatch(game, makePassthroughDb(nil))
 		player1Ch, _ := m.AddSubscriber(Player1)
 		player2Ch, _ := m.AddSubscriber(Player2)
 		spectatorCh, _ := m.AddSubscriber(domain.PlayerId{UserId: "spectator"})
@@ -347,19 +334,12 @@ func Test_handleMoveAction(t *testing.T) {
 		assertUpdateMessage(t, spectatorCh, 3, json.RawMessage(`"public"`))
 	})
 
-	t.Run("game status is passed through to SaveGameState", func(t *testing.T) {
+	t.Run("game status is passed through to SaveGameAction", func(t *testing.T) {
 		_, game := makeCountingGameStub(0, domain.FinishedGameStatus)
 		var capturedStatus string
-		var db MatchDbServiceStub
-		db = MatchDbServiceStub{
-			withTx: func(ctx context.Context, fn func(MatchDbService) error) error {
-				return fn(db)
-			},
-			saveGameState: func(_ context.Context, _ string, _ time.Time, _ json.RawMessage, gameStatus string) error {
-				capturedStatus = gameStatus
-				return nil
-			},
-			saveGameEvent: func(_ context.Context, _ string, _ domain.PlayerPositionNumber, _ int, _ json.RawMessage, _ time.Time) error {
+		db := MatchDbServiceStub{
+			saveGameAction: func(_ context.Context, _ string, record GameActionRecord) error {
+				capturedStatus = record.GameStatus
 				return nil
 			},
 		}
@@ -375,7 +355,7 @@ func Test_handleMoveAction(t *testing.T) {
 	t.Run("finished game cancels the match", func(t *testing.T) {
 		cancelled := false
 		_, game := makeCountingGameStub(0, domain.FinishedGameStatus)
-		m := makeMatch(game, makePassthroughDb(nil, nil))
+		m := makeMatch(game, makePassthroughDb(nil))
 		m.cancel = func() { cancelled = true }
 
 		m.handleMoveAction(ctx, Player1, validMove)
@@ -388,7 +368,7 @@ func Test_handleMoveAction(t *testing.T) {
 	t.Run("open game does not cancel the match", func(t *testing.T) {
 		cancelled := false
 		_, game := makeCountingGameStub(0, domain.OpenGameStatus)
-		m := makeMatch(game, makePassthroughDb(nil, nil))
+		m := makeMatch(game, makePassthroughDb(nil))
 		m.cancel = func() { cancelled = true }
 
 		m.handleMoveAction(ctx, Player1, validMove)
@@ -446,5 +426,106 @@ func Test_broadcast(t *testing.T) {
 		})
 
 		assertErrorMessage(t, ch, 5, "missing update")
+	})
+}
+
+func Test_handleTimedEvent(t *testing.T) {
+	ctx := context.Background()
+
+	makeTimedEventGame := func(err error) (*int, GameStub) {
+		state := 0
+		return &state, GameStub{
+			handleTimedEvent: func(_ string) error {
+				if err != nil {
+					return err
+				}
+				state++
+				return nil
+			},
+			getSaveState: func() json.RawMessage {
+				b, _ := json.Marshal(state)
+				return b
+			},
+			setGameState: func(gs json.RawMessage) {
+				_ = json.Unmarshal(gs, &state)
+			},
+			getPublicState: func() json.RawMessage { return json.RawMessage(`"public"`) },
+			getPlayerState: func(pos domain.PlayerPositionNumber) json.RawMessage {
+				b, _ := json.Marshal(pos)
+				return b
+			},
+			getGameStatus: func() string { return domain.OpenGameStatus },
+		}
+	}
+
+	t.Run("game returns error is a no-op", func(t *testing.T) {
+		statePtr, game := makeTimedEventGame(errors.New("stale timer"))
+		m := makeMatch(game, MatchDbServiceStub{})
+		ch, _ := m.AddSubscriber(Player1)
+
+		m.handleTimedEvent(ctx, "turn_0")
+
+		select {
+		case msg := <-ch:
+			t.Errorf("unexpected broadcast: %s", msg)
+		default:
+		}
+		if *statePtr != 0 {
+			t.Errorf("state = %d, want 0 (no change)", *statePtr)
+		}
+	})
+
+	t.Run("SaveGameAction failure rolls back game state", func(t *testing.T) {
+		statePtr, game := makeTimedEventGame(nil)
+		m := makeMatch(game, makePassthroughDb(domain.ErrDatabase))
+		ch, _ := m.AddSubscriber(Player1)
+
+		m.handleTimedEvent(ctx, "turn_0")
+
+		select {
+		case msg := <-ch:
+			t.Errorf("unexpected broadcast: %s", msg)
+		default:
+		}
+		if *statePtr != 0 {
+			t.Errorf("state = %d, want 0 (rolled back)", *statePtr)
+		}
+	})
+
+	t.Run("successful timed event broadcasts new state to all subscribers", func(t *testing.T) {
+		statePtr, game := makeTimedEventGame(nil)
+		m := makeMatch(game, makePassthroughDb(nil))
+		player1Ch, _ := m.AddSubscriber(Player1)
+		spectatorCh, _ := m.AddSubscriber(domain.PlayerId{UserId: "spectator"})
+
+		m.handleTimedEvent(ctx, "turn_0")
+
+		if *statePtr != 1 {
+			t.Errorf("state = %d, want 1", *statePtr)
+		}
+		p1Payload, _ := json.Marshal(domain.PlayerPositionNumber(0))
+		assertUpdateMessage(t, player1Ch, 3, p1Payload)
+		assertUpdateMessage(t, spectatorCh, 3, json.RawMessage(`"public"`))
+	})
+
+	t.Run("finished game cancels the match", func(t *testing.T) {
+		cancelled := false
+		state := 0
+		game := GameStub{
+			handleTimedEvent: func(_ string) error { state++; return nil },
+			getSaveState:     func() json.RawMessage { b, _ := json.Marshal(state); return b },
+			setGameState:     func(gs json.RawMessage) { _ = json.Unmarshal(gs, &state) },
+			getPublicState:   func() json.RawMessage { return json.RawMessage(`"public"`) },
+			getPlayerState:   func(_ domain.PlayerPositionNumber) json.RawMessage { return json.RawMessage(`"p"`) },
+			getGameStatus:    func() string { return domain.FinishedGameStatus },
+		}
+		m := makeMatch(game, makePassthroughDb(nil))
+		m.cancel = func() { cancelled = true }
+
+		m.handleTimedEvent(ctx, "turn_0")
+
+		if !cancelled {
+			t.Error("expected match to be cancelled after game finishes")
+		}
 	})
 }
