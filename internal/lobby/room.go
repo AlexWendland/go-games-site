@@ -24,7 +24,8 @@ type GameSettings interface {
 
 // OnStartFunc is called when the host starts the game. The lobby passes its
 // frozen position map and current settings so the caller can create a Match.
-type OnStartFunc func(positions map[domain.PlayerPositionNumber]domain.PlayerId, settings json.RawMessage)
+// Returns the match ID on success; on error the game does not start.
+type OnStartFunc func(positions map[domain.PlayerPositionNumber]domain.PlayerId, settings json.RawMessage) (string, error)
 
 type Subscriber struct {
 	player  domain.PlayerId
@@ -63,6 +64,7 @@ func (l *Lobby) Serve(ctx context.Context, onShutdown func()) {
 	gameCtx, cancel := context.WithCancel(ctx)
 	l.cancel = cancel
 	defer onShutdown()
+	defer l.closeAllSubscribers()
 	for {
 		select {
 		case <-gameCtx.Done():
@@ -229,7 +231,26 @@ func (l *Lobby) handleStartAction(userId domain.PlayerId) {
 	for pos, player := range l.positionToPlayer {
 		positions[pos] = player
 	}
-	l.onStart(positions, l.game.GetSettings())
+	matchId, err := l.onStart(positions, l.game.GetSettings())
+	if err != nil {
+		slog.Error("failed to start game", "gameId", l.gameId, "err", err)
+		l.sendErrorToUser(userId, l.messageCount, "failed to start game")
+		return
+	}
+	payload, _ := json.Marshal(GameStartedPayload{MatchId: matchId})
+	l.broadcast(l.messageCount, domain.GameStartedUpdateType, func(domain.PlayerId) json.RawMessage {
+		return payload
+	})
+	l.messageCount++
+}
+
+func (l *Lobby) closeAllSubscribers() {
+	l.subMutex.Lock()
+	defer l.subMutex.Unlock()
+	for _, sub := range l.subscribers {
+		close(sub.channel)
+	}
+	l.subscribers = make(map[int]Subscriber)
 }
 
 func (l *Lobby) broadcast(sequenceNumber int, messageType string, payloadFor func(domain.PlayerId) json.RawMessage) {
