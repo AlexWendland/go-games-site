@@ -1,0 +1,23 @@
+package game
+
+import (
+	"encoding/json"
+
+	"github.com/AlexWendland/go-games-site/internal/game/tictactoe"
+	"github.com/AlexWendland/go-games-site/internal/lobby"
+	"github.com/AlexWendland/go-games-site/internal/match"
+)
+
+// Factory holds the constructors for a single game type.
+type Factory struct {
+	NewSettings func() lobby.GameSettings
+	NewGame     func(settings json.RawMessage) (match.Game, error)
+}
+
+// Registry maps game type names to their factories.
+var Registry = map[string]Factory{
+	"tictactoe": {
+		NewSettings: func() lobby.GameSettings { return tictactoe.NewSettings() },
+		NewGame:     func(settings json.RawMessage) (match.Game, error) { return tictactoe.NewGame(settings) },
+	},
+}
