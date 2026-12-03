@@ -8,6 +8,7 @@ import (
 
 const (
 	MoveAction = iota
+	TimedEventAction
 )
 
 type MatchAction struct {
