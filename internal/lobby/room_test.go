@@ -156,7 +156,9 @@ func assertLobbyBroadcast(t *testing.T, ch <-chan json.RawMessage, wantSeq int, 
 
 func TestCreateLobby(t *testing.T) {
 	game := GameSettingsStub{getMaxPlayers: func() domain.PlayerPositionNumber { return 2 }}
-	onStart := func(map[domain.PlayerPositionNumber]domain.PlayerId, json.RawMessage) {}
+	onStart := func(map[domain.PlayerPositionNumber]domain.PlayerId, json.RawMessage) (string, error) {
+		return "match-id", nil
+	}
 
 	lobby := CreateLobby("abcde", game, onStart)
 
@@ -582,9 +584,10 @@ func Test_handleStartAction(t *testing.T) {
 			{Position: 0, Player: Player1},
 			{Position: 1, Player: Player2},
 		}, 2)
-		l.onStart = func(positions map[domain.PlayerPositionNumber]domain.PlayerId, settings json.RawMessage) {
+		l.onStart = func(positions map[domain.PlayerPositionNumber]domain.PlayerId, settings json.RawMessage) (string, error) {
 			receivedPositions = positions
 			receivedSettings = settings
+			return "match-id", nil
 		}
 
 		l.handleStartAction(Player1)
@@ -601,8 +604,9 @@ func Test_handleStartAction(t *testing.T) {
 	t.Run("passes a copy so caller mutations do not affect lobby", func(t *testing.T) {
 		var received map[domain.PlayerPositionNumber]domain.PlayerId
 		l := makeLobbyLobby([]domain.PlayerPosition{{Position: 0, Player: Player1}}, 2)
-		l.onStart = func(positions map[domain.PlayerPositionNumber]domain.PlayerId, _ json.RawMessage) {
+		l.onStart = func(positions map[domain.PlayerPositionNumber]domain.PlayerId, _ json.RawMessage) (string, error) {
 			received = positions
+			return "match-id", nil
 		}
 
 		l.handleStartAction(Player1)
@@ -699,7 +703,10 @@ func Test_handleSettingsAction(t *testing.T) {
 
 func Test_Serve_callsOnStartAndExits(t *testing.T) {
 	started := false
-	onStart := func(map[domain.PlayerPositionNumber]domain.PlayerId, json.RawMessage) { started = true }
+	onStart := func(map[domain.PlayerPositionNumber]domain.PlayerId, json.RawMessage) (string, error) {
+		started = true
+		return "match-id", nil
+	}
 	game := GameSettingsStub{getMaxPlayers: func() domain.PlayerPositionNumber { return 2 }}
 	l := CreateLobby("game1", game, onStart)
 
