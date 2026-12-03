@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"github.com/AlexWendland/go-games-site/internal/config"
 	"github.com/AlexWendland/go-games-site/internal/db"
 	"github.com/AlexWendland/go-games-site/internal/db/migrations"
+	"github.com/AlexWendland/go-games-site/internal/gamemanager"
 	"github.com/AlexWendland/go-games-site/internal/middleware"
 	"github.com/AlexWendland/go-games-site/internal/service"
 	"github.com/AlexWendland/go-games-site/internal/web"
@@ -45,6 +47,7 @@ func main() {
 	// Set up services
 	authService := service.MakeAuthService(dbConnection)
 	userService := service.MakeUserService(dbConnection)
+	manager := gamemanager.NewManager(context.Background())
 
 	// Set up CORS
 	corsMiddleware := cors.New(cors.Options{
@@ -61,7 +64,7 @@ func main() {
 	server.Handle("/", web.WebServerHandler())
 	server.Handle("/api/", corsMiddleware.Handler(
 		middleware.Logging(
-			http.StripPrefix("/api", api.ApiHandler(cfg, authService, userService)),
+			http.StripPrefix("/api", api.ApiHandler(cfg, authService, userService, manager)),
 		),
 	))
 

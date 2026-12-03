@@ -113,82 +113,84 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorised'
-  /api/game/tictactoe:
+  /api/lobby:
     post:
-      summary: Create tictactoe game
-      operationId: createGame
-      responses:
-        '201':
-          $ref: '#/components/responses/CreatedGame'
-        '401':
-          $ref: '#/components/responses/Unauthorised'
-  /api/game/{game_id}/metadata:
-    get:
-      summary: Gets the metadata of a given game id
-      operationId: getGameMetadata
-      parameters:
-        - name: game_id
-          in: path
-          required: true
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Game metadata
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/GameMetadataResponse'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '401':
-          $ref: '#/components/responses/Unauthorised'
-  /api/game/{game_id}/stream:
-    get:
-      summary: Subscribe to the game event stream
-      operationId: getGameStream
-      parameters:
-        - name: game_id
-          in: path
-          required: true
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Game event stream
-          content:
-            text/event-stream:
-              schema:
-                type: string
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '401':
-          $ref: '#/components/responses/Unauthorised'
-  /api/game/{game_id}/action:
-    post:
-      summary: Make an action within the game
-      operationId: makeAction
-      parameters:
-        - name: game_id
-          in: path
-          required: true
-          schema:
-            type: string
+      summary: Create a lobby for a given game type
+      operationId: createLobby
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/GameActionRequest'
+              $ref: '#/components/schemas/CreateLobbyRequest'
       responses:
-        '200':
-          description: Request to make action placed
+        '201':
+          description: Lobby created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateLobbyResponse'
         '400':
-          description: Invalid move
-        '404':
-          $ref: '#/components/responses/NotFound'
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorised'
+
+  /api/lobby/{lobby_id}/ws:
+    get:
+      summary: >
+        WebSocket connection for a lobby. Upgrade with
+        `Upgrade: websocket`. Messages flow in both directions as JSON.
+      operationId: lobbyWebSocket
+      parameters:
+        - name: lobby_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '101':
+          description: Switching Protocols — WebSocket connection established
+        '401':
+          $ref: '#/components/responses/Unauthorised'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      x-websocket-messages:
+        client-to-server:
+          - $ref: '#/components/schemas/LobbyJoinAction'
+          - $ref: '#/components/schemas/LobbyLeaveAction'
+          - $ref: '#/components/schemas/LobbySettingsAction'
+          - $ref: '#/components/schemas/LobbyStartAction'
+        server-to-client:
+          - $ref: '#/components/schemas/GameUpdate'
+
+  /api/match/{match_id}/ws:
+    get:
+      summary: >
+        WebSocket connection for an active match. Upgrade with
+        `Upgrade: websocket`. The client sends move payloads; the server
+        sends GameUpdate messages with the new game state.
+      operationId: matchWebSocket
+      parameters:
+        - name: match_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '101':
+          description: Switching Protocols — WebSocket connection established
+        '401':
+          $ref: '#/components/responses/Unauthorised'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      x-websocket-messages:
+        client-to-server:
+          - description: Game-specific move payload (e.g. `{"position": 4}` for tictactoe)
+            schema:
+              type: object
+              additionalProperties: true
+        server-to-client:
+          - $ref: '#/components/schemas/GameUpdate'
 
 
 components:
@@ -252,37 +254,89 @@ components:
         message:
           type: string
 
-    GameCreatedResponse:
-      type: object
-      required:
-        - game_id
-      properties:
-        game_id:
-          type: string
-
-    GameMetadataResponse:
+    CreateLobbyRequest:
       type: object
       required:
         - game_type
       properties:
         game_type:
           type: string
-        metadata:
-          type: object
-          additionalProperties: true
+          description: Game type identifier (e.g. "tictactoe")
 
-    GameActionRequest:
+    CreateLobbyResponse:
+      type: object
+      required:
+        - lobby_id
+      properties:
+        lobby_id:
+          type: string
+
+    GameUpdate:
+      description: >
+        All server-to-client WebSocket messages share this envelope.
+        `type` determines how to interpret `payload`.
       type: object
       required:
         - type
+        - sequence_number
         - payload
       properties:
         type:
           type: string
-          description: Command type
+          enum: [lobby, settings, state, game_started, error]
+        sequence_number:
+          type: integer
         payload:
           type: object
           additionalProperties: true
+
+    LobbyJoinAction:
+      type: object
+      required: [action, data]
+      properties:
+        action:
+          type: string
+          enum: [join]
+        data:
+          type: object
+          required: [position]
+          properties:
+            position:
+              type: integer
+
+    LobbyLeaveAction:
+      type: object
+      required: [action, data]
+      properties:
+        action:
+          type: string
+          enum: [leave]
+        data:
+          type: object
+          required: [position]
+          properties:
+            position:
+              type: integer
+
+    LobbySettingsAction:
+      type: object
+      required: [action, data]
+      properties:
+        action:
+          type: string
+          enum: [settings]
+        data:
+          type: object
+          description: Game-specific settings object (e.g. `{"time_per_move": 30, "starting_player": "x"}` for tictactoe)
+          additionalProperties: true
+
+    LobbyStartAction:
+      type: object
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [start]
 
 
   responses:
@@ -304,9 +358,3 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
-    CreatedGame:
-      description: Game created
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/GameCreatedResponse'
