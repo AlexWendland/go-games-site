@@ -11,10 +11,11 @@ const (
 	LobbyGameEvent = "lobby"
 
 	// Update types in json
-	StateUpdateType    = "state"
-	LobbyUpdateType    = "lobby"
-	SettingsUpdateType = "settings"
-	ErrorUpdateType    = "error"
+	StateUpdateType       = "state"
+	LobbyUpdateType       = "lobby"
+	SettingsUpdateType    = "settings"
+	ErrorUpdateType       = "error"
+	GameStartedUpdateType = "game_started"
 
 	// Game status
 	LobbyGameStatus    = "lobby"

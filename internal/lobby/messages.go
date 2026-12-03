@@ -43,3 +43,7 @@ type LobbyUpdatePayload struct {
 type SettingsUpdatePayload struct {
 	Settings json.RawMessage `json:"settings"`
 }
+
+type GameStartedPayload struct {
+	MatchId string `json:"match_id"`
+}
