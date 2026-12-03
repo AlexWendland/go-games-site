@@ -1,0 +1,143 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+
+	"github.com/AlexWendland/go-games-site/internal/config"
+	"github.com/AlexWendland/go-games-site/internal/domain"
+	"github.com/AlexWendland/go-games-site/internal/gamemanager"
+)
+
+type testWsMessage struct {
+	Type           string          `json:"type"`
+	SequenceNumber int             `json:"sequence_number"`
+	Payload        json.RawMessage `json:"payload"`
+}
+
+func dialWS(t *testing.T, server *httptest.Server, path, userId string) *websocket.Conn {
+	t.Helper()
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + path
+	headers := http.Header{"Cookie": {domain.UserIDCookieName + "=" + userId}}
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, headers)
+	if err != nil {
+		t.Fatalf("dial %s as %q: %v", path, userId, err)
+	}
+	if err := conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatalf("set read deadline: %v", err)
+	}
+	return conn
+}
+
+func readWsMessage(t *testing.T, conn *websocket.Conn) testWsMessage {
+	t.Helper()
+	_, data, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatalf("read message: %v", err)
+	}
+	var msg testWsMessage
+	if err := json.Unmarshal(data, &msg); err != nil {
+		t.Fatalf("unmarshal message: %v", err)
+	}
+	return msg
+}
+
+func assertWsMessageType(t *testing.T, conn *websocket.Conn, wantType string) testWsMessage {
+	t.Helper()
+	msg := readWsMessage(t, conn)
+	if msg.Type != wantType {
+		t.Errorf("message type = %q, want %q (payload: %s)", msg.Type, wantType, msg.Payload)
+	}
+	return msg
+}
+
+// TestIntegration_lobbyToMatch exercises the full game lifecycle over WebSocket:
+// two players join a lobby, start a match, then a move is played.
+func TestIntegration_lobbyToMatch(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	manager := gamemanager.NewManager(ctx)
+	server := httptest.NewServer(ApiHandler(&config.Config{}, makeTestAuth(), UserServiceStub{}, manager))
+	defer server.Close()
+
+	// Create the lobby.
+	req, _ := http.NewRequest(http.MethodPost, server.URL+"/lobby", strings.NewReader(`{"game_type":"tictactoe"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(&http.Cookie{Name: domain.UserIDCookieName, Value: "player1"})
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST /lobby: %v", err)
+	}
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("POST /lobby status = %d, want 201", resp.StatusCode)
+	}
+	var createResp CreateLobbyResponse
+	if err := json.NewDecoder(resp.Body).Decode(&createResp); err != nil {
+		t.Fatalf("decode create lobby response: %v", err)
+	}
+	lobbyPath := "/lobby/" + createResp.LobbyId + "/ws"
+
+	// Player1 connects and takes position 0.
+	// We read the lobby_update before player2 connects to avoid a race where
+	// player2 receives player1's join broadcast before subscribing.
+	conn1 := dialWS(t, server, lobbyPath, "player1")
+	defer func() { _ = conn1.Close() }()
+	if err := conn1.WriteMessage(websocket.TextMessage, []byte(`{"action":"join","data":{"position":0}}`)); err != nil {
+		t.Fatalf("write join: %v", err)
+	}
+	assertWsMessageType(t, conn1, domain.LobbyUpdateType)
+
+	// Player2 connects and takes position 1.
+	conn2 := dialWS(t, server, lobbyPath, "player2")
+	defer func() { _ = conn2.Close() }()
+	if err := conn2.WriteMessage(websocket.TextMessage, []byte(`{"action":"join","data":{"position":1}}`)); err != nil {
+		t.Fatalf("write join: %v", err)
+	}
+	assertWsMessageType(t, conn1, domain.LobbyUpdateType)
+	assertWsMessageType(t, conn2, domain.LobbyUpdateType)
+
+	// Player1 starts the game.
+	if err := conn1.WriteMessage(websocket.TextMessage, []byte(`{"action":"start"}`)); err != nil {
+		t.Fatalf("write start: %v", err)
+	}
+
+	startMsg1 := assertWsMessageType(t, conn1, domain.GameStartedUpdateType)
+	startMsg2 := assertWsMessageType(t, conn2, domain.GameStartedUpdateType)
+
+	var payload1 struct {
+		MatchId string `json:"match_id"`
+	}
+	var payload2 struct {
+		MatchId string `json:"match_id"`
+	}
+	if err := json.Unmarshal(startMsg1.Payload, &payload1); err != nil {
+		t.Fatalf("unmarshal game_started payload: %v", err)
+	}
+	if err := json.Unmarshal(startMsg2.Payload, &payload2); err != nil {
+		t.Fatalf("unmarshal game_started payload: %v", err)
+	}
+
+	if payload1.MatchId == "" {
+		t.Fatal("game_started payload has empty match_id")
+	}
+	if payload1.MatchId != payload2.MatchId {
+		t.Errorf("match IDs differ: player1=%q player2=%q", payload1.MatchId, payload2.MatchId)
+	}
+
+	// Connect to the match and play a move as player1 (X plays position 4).
+	matchPath := "/match/" + payload1.MatchId + "/ws"
+	matchConn := dialWS(t, server, matchPath, "player1")
+	defer func() { _ = matchConn.Close() }()
+	if err := matchConn.WriteMessage(websocket.TextMessage, []byte(`{"position":4}`)); err != nil {
+		t.Fatalf("write move: %v", err)
+	}
+	assertWsMessageType(t, matchConn, domain.StateUpdateType)
+}
