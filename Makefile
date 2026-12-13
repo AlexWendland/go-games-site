@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := build
 
-.PHONY: fmt vet lint test build run clean ui-build ui-dev generate run-ui-backend run-ui-frontend docker-build
+.PHONY: fmt vet lint test coverage coverage-check build run clean ui-build ui-dev generate run-ui-backend run-ui-frontend docker-build
 
 # Frontend
 ui-build:
@@ -37,6 +37,20 @@ lint: fmt
 # Tests
 test:
 	go test ./...
+
+# Generate coverage.out and print total coverage
+coverage:
+	go test -coverprofile=coverage.out ./...
+	@go tool cover -func=coverage.out | grep total
+
+# Fail if total coverage is below the value in .coverage-baseline
+coverage-check:
+	go test -coverprofile=coverage.out ./...
+	@COVERAGE=$$(go tool cover -func=coverage.out | grep total | awk '{gsub(/%/, "", $$3); print $$3}'); \
+	BASELINE=$$(cat .coverage-baseline); \
+	echo "Coverage: $${COVERAGE}%  Baseline: $${BASELINE}%"; \
+	awk "BEGIN { exit ($${COVERAGE} + 0.05 < $${BASELINE}) ? 1 : 0 }" || \
+	  { echo "Coverage dropped below baseline — run 'make coverage' to investigate"; exit 1; }
 
 # Build (requires ui/dist to exist)
 build: ui-build generate
