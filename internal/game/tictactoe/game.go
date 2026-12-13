@@ -16,10 +16,11 @@ var winLines = [8][3]int{
 }
 
 type gameState struct {
-	Board         [9]string `json:"board"`
-	CurrentPlayer string    `json:"current_player"`
-	Status        string    `json:"status"`
-	Winner        string    `json:"winner"`
+	Board            [9]string `json:"board"`
+	CurrentPlayer    string    `json:"current_player"`
+	Status           string    `json:"status"`
+	Winner           string    `json:"winner"`
+	TurnDeadlineUnix int64     `json:"turn_deadline_unix"`
 }
 
 type moveData struct {
@@ -59,6 +60,7 @@ func (g *Game) Initialize(scheduler domain.EventScheduler) {
 	g.scheduler = scheduler
 	if g.state.Status == domain.OpenGameStatus {
 		scheduler.Schedule(turnEventID(markToPosition(g.state.CurrentPlayer)), time.Duration(g.timePerMove)*time.Second)
+		g.state.TurnDeadlineUnix = time.Now().Unix() + int64(g.timePerMove)
 	}
 }
 
@@ -158,6 +160,9 @@ func (g *Game) updateTimers(lastMark string) {
 	if g.state.Status == domain.OpenGameStatus {
 		nextMark := oppositeMark(lastMark)
 		g.scheduler.Schedule(turnEventID(markToPosition(nextMark)), time.Duration(g.timePerMove)*time.Second)
+		g.state.TurnDeadlineUnix = time.Now().Unix() + int64(g.timePerMove)
+	} else {
+		g.state.TurnDeadlineUnix = 0
 	}
 }
 

@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
-import type { SettingsPanelProps } from "./games/types";
+import type { SettingsPanelProps, MatchComponentProps } from "./games/types";
 
-export type { SettingsPanelProps };
+export type { SettingsPanelProps, MatchComponentProps };
 
 export type GameConfig = {
   id: string;
@@ -10,10 +10,12 @@ export type GameConfig = {
   maxPlayers: number;
   positionLabels: string[];
   SettingsPanel: ComponentType<SettingsPanelProps> | null;
+  MatchComponent: ComponentType<MatchComponentProps> | null;
 };
 
 // Imported here so the registry is the single place to add new games.
 import { TicTacToeSettingsPanel } from "./games/tictactoe/SettingsPanel";
+import { TicTacToeMatch } from "./games/tictactoe/Match";
 
 export const GAMES: GameConfig[] = [
   {
@@ -23,6 +25,7 @@ export const GAMES: GameConfig[] = [
     maxPlayers: 2,
     positionLabels: ["X", "O"],
     SettingsPanel: TicTacToeSettingsPanel,
+    MatchComponent: TicTacToeMatch,
   },
 ];
 

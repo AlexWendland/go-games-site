@@ -12,6 +12,12 @@ export default defineConfig({
       "/api": {
         target: backendUrl,
         ws: true,
+        configure: (proxy) => {
+          proxy.on("error", (err: NodeJS.ErrnoException) => {
+            if (err.code === "EPIPE") return;
+            console.error("proxy error:", err);
+          });
+        },
       },
     },
   },

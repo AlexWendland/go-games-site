@@ -3,3 +3,10 @@ export type SettingsPanelProps = {
   isHost: boolean;
   onUpdate: (settings: Record<string, unknown>) => void;
 };
+
+export type MatchComponentProps = {
+  matchId: string;
+  myPosition: number | null;
+  positionNames: Record<number, string>;
+  settings: Record<string, unknown>;
+};
