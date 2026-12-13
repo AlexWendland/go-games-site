@@ -106,6 +106,20 @@ func TestGame_Initialize(t *testing.T) {
 			t.Errorf("delay = %v, want 45s", scheduler.scheduled["turn_0"])
 		}
 	})
+
+	t.Run("sets turn_deadline_unix approximately now plus time_per_move", func(t *testing.T) {
+		g, _ := NewGame(json.RawMessage(`{"time_per_move":30,"starting_player":"x"}`))
+		scheduler := newSchedulerStub()
+		before := time.Now().Unix()
+
+		g.Initialize(scheduler)
+
+		after := time.Now().Unix()
+		want := before + 30
+		if g.state.TurnDeadlineUnix < want || g.state.TurnDeadlineUnix > after+30 {
+			t.Errorf("TurnDeadlineUnix = %d, want ~%d", g.state.TurnDeadlineUnix, want)
+		}
+	})
 }
 
 func TestGame_MakeMove(t *testing.T) {

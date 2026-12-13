@@ -53,12 +53,17 @@ type LobbyActions = {
 
 function useLobbyWebSocket(
   lobbyId: string,
-  navigate: ReturnType<typeof useNavigate>,
+  onMatchStart: (matchId: string) => void,
 ): { lobbyData: LobbyData; wsError: string | null; connected: boolean; actions: LobbyActions } {
   const [lobbyData, setLobbyData] = useState<LobbyData>(emptyLobby);
   const [connected, setConnected] = useState(false);
   const [wsError, setWsError] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  // Ref so the WS effect does not need to reconnect when the callback changes.
+  const onMatchStartRef = useRef(onMatchStart);
+  useEffect(() => {
+    onMatchStartRef.current = onMatchStart;
+  });
 
   useEffect(() => {
     const ws = new WebSocket(getWsUrl(`/api/lobby/${lobbyId}/ws`));
@@ -97,7 +102,7 @@ function useLobbyWebSocket(
         }
         case "game_started": {
           const payload = message.payload as { match_id: string };
-          navigate(`/match/${payload.match_id}`);
+          onMatchStartRef.current(payload.match_id);
           break;
         }
         case "error": {
@@ -109,7 +114,7 @@ function useLobbyWebSocket(
     };
 
     return () => ws.close();
-  }, [lobbyId, navigate]);
+  }, [lobbyId]);
 
   function send(data: unknown) {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
@@ -205,11 +210,45 @@ export default function Lobby() {
   const [copySuccess, setCopySuccess] = useState(false);
 
   const game: GameConfig | undefined = getGame(gameType ?? "");
-  const { lobbyData, wsError, connected, actions } = useLobbyWebSocket(lobbyId ?? "", navigate);
+
+  // These refs let onMatchStart read the latest lobby state and display names
+  // without becoming a stale closure dependency that would reconnect the WS.
+  const latestLobbyDataRef = useRef<LobbyData>(emptyLobby);
+  const latestDisplayNamesRef = useRef<Map<string, string>>(new Map());
+
+  const onMatchStart = useCallback(
+    (matchId: string) => {
+      const data = latestLobbyDataRef.current;
+      const names = latestDisplayNamesRef.current;
+      const userId = auth.status === "authenticated" ? auth.user.user_id : null;
+      const resolveLocal = (uid: string): string => {
+        if (uid === userId && auth.status === "authenticated") return auth.user.display_name;
+        return names.get(uid) ?? uid;
+      };
+      const positionNames: Record<number, string> = {};
+      for (const p of data.players) {
+        positionNames[p.position] = resolveLocal(p.player.user_id);
+      }
+      const myPosition =
+        userId !== null
+          ? (data.players.find((p) => p.player.user_id === userId)?.position ?? null)
+          : null;
+      navigate(`/match/${gameType ?? ""}/${matchId}`, {
+        state: { myPosition, positionNames, settings: data.settings },
+      });
+    },
+    [navigate, gameType, auth],
+  );
+
+  const { lobbyData, wsError, connected, actions } = useLobbyWebSocket(lobbyId ?? "", onMatchStart);
+
+  // Keep refs in sync so onMatchStart always sees the latest values.
+  latestLobbyDataRef.current = lobbyData;
 
   // Fetch display names for connected users. The ref prevents duplicate requests;
   // the effect re-runs whenever the connected list changes (join/leave/connect/disconnect).
   const [displayNames, setDisplayNames] = useState<Map<string, string>>(new Map());
+  latestDisplayNamesRef.current = displayNames;
   const fetchedIds = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -237,14 +276,6 @@ export default function Lobby() {
     });
   }, [lobbyData.connected_users]);
 
-  if (!game) {
-    return (
-      <div className="max-w-2xl mx-auto px-4 py-8">
-        <p className="text-red-400">Unknown game type: {gameType}</p>
-      </div>
-    );
-  }
-
   const currentUserId = auth.status === "authenticated" ? auth.user.user_id : null;
   const isHost = lobbyData.host_id?.user_id === currentUserId;
 
@@ -260,12 +291,6 @@ export default function Lobby() {
     [currentUserId, auth, displayNames],
   );
 
-  const myPosition =
-    currentUserId !== null
-      ? (lobbyData.players.find((p) => p.player.user_id === currentUserId)?.position ?? null)
-      : null;
-  const allPositionsFilled = lobbyData.players.length === game.maxPlayers;
-
   // Host first, then alphabetical by user_id.
   const sortedConnectedUsers = useMemo(
     () =>
@@ -277,6 +302,20 @@ export default function Lobby() {
       }),
     [lobbyData.connected_users, lobbyData.host_id],
   );
+
+  if (!game) {
+    return (
+      <div className="max-w-2xl mx-auto px-4 py-8">
+        <p className="text-red-400">Unknown game type: {gameType}</p>
+      </div>
+    );
+  }
+
+  const myPosition =
+    currentUserId !== null
+      ? (lobbyData.players.find((p) => p.player.user_id === currentUserId)?.position ?? null)
+      : null;
+  const allPositionsFilled = lobbyData.players.length === game.maxPlayers;
 
   function copyLink() {
     navigator.clipboard.writeText(window.location.href).then(() => {
