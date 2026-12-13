@@ -104,6 +104,8 @@ func (m *Match) Serve(ctx context.Context, onShutdown func()) {
 					continue
 				}
 				m.handleTimedEvent(matchCtx, eventID)
+			case InitAction:
+				m.handleInit(message.UserId)
 			default:
 				slog.Error("Invalid action", "gameId", m.gameId, "action", message)
 			}
@@ -113,8 +115,6 @@ func (m *Match) Serve(ctx context.Context, onShutdown func()) {
 
 func (m *Match) AddSubscriber(playerId domain.PlayerId) (<-chan json.RawMessage, int) {
 	m.subMutex.Lock()
-	defer m.subMutex.Unlock()
-
 	id := m.subCount
 	subscriberChannel := make(chan json.RawMessage, ChannelSize)
 	m.subscribers[id] = Subscriber{
@@ -122,6 +122,14 @@ func (m *Match) AddSubscriber(playerId domain.PlayerId) (<-chan json.RawMessage,
 		channel: subscriberChannel,
 	}
 	m.subCount++
+	m.subMutex.Unlock()
+
+	// Ask the Serve goroutine to send the current state to this subscriber.
+	// Non-blocking: if inputChannel is nil (e.g. in tests) or full, skip safely.
+	select {
+	case m.inputChannel <- MatchAction{ActionType: InitAction, UserId: playerId}:
+	default:
+	}
 	return subscriberChannel, id
 }
 
@@ -264,6 +272,44 @@ func (m *Match) broadcast(sequenceNumber int, messageType string, payloadFor fun
 			if err != nil {
 				continue
 			}
+		}
+		select {
+		case subscriber.channel <- encodedMessage:
+		default:
+			deadIds = append(deadIds, id)
+		}
+	}
+	m.subMutex.Unlock()
+
+	for _, id := range deadIds {
+		m.RemoveSubscriber(id)
+	}
+}
+
+func (m *Match) handleInit(userId domain.PlayerId) {
+	position, inGame := m.getPlayerPosition(userId)
+	payloadFor := func() json.RawMessage {
+		if inGame {
+			return m.game.GetPlayerState(position)
+		}
+		return m.game.GetPublicState()
+	}
+
+	deadIds := make([]int, 0)
+	m.subMutex.Lock()
+	for id, subscriber := range m.subscribers {
+		if subscriber.player != userId {
+			continue
+		}
+		message := GameUpdate{
+			MessageType:    domain.StateUpdateType,
+			SequenceNumber: m.eventCount,
+			Payload:        payloadFor(),
+		}
+		encodedMessage, err := json.Marshal(message)
+		if err != nil {
+			slog.Warn("failed to marshal init state", "gameId", m.gameId, "userId", userId)
+			continue
 		}
 		select {
 		case subscriber.channel <- encodedMessage:
