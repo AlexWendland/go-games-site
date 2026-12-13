@@ -41,3 +41,4 @@ devenv.local.yaml
 
 # Testing database
 games.db*
+coverage.out
