@@ -234,6 +234,68 @@ func TestAddSubscriber(t *testing.T) {
 			t.Errorf("stored player = %v, want %v", sub.player, Player1)
 		}
 	})
+
+	t.Run("queues an InitAction on the input channel", func(t *testing.T) {
+		inputChannel := make(chan MatchAction, ChannelSize)
+		m := &Match{
+			subscribers:  make(map[int]Subscriber),
+			inputChannel: inputChannel,
+		}
+
+		m.AddSubscriber(Player1)
+
+		select {
+		case action := <-inputChannel:
+			if action.ActionType != InitAction {
+				t.Errorf("action type = %d, want InitAction (%d)", action.ActionType, InitAction)
+			}
+			if action.UserId != Player1 {
+				t.Errorf("userId = %v, want %v", action.UserId, Player1)
+			}
+		default:
+			t.Error("no init action queued on inputChannel")
+		}
+	})
+}
+
+func Test_handleInit(t *testing.T) {
+	t.Run("sends player state to a subscriber in the game", func(t *testing.T) {
+		_, game := makeCountingGameStub(0, domain.OpenGameStatus)
+		m := makeMatch(game, MatchDbServiceStub{})
+		ch, _ := m.AddSubscriber(Player1)
+
+		m.handleInit(Player1)
+
+		// Player1 is at position 0; getPlayerState returns the position number as JSON.
+		assertUpdateMessage(t, ch, 3, json.RawMessage(`0`))
+	})
+
+	t.Run("sends public state to a spectator not in the game", func(t *testing.T) {
+		_, game := makeCountingGameStub(0, domain.OpenGameStatus)
+		m := makeMatch(game, MatchDbServiceStub{})
+		spectator := domain.PlayerId{UserId: "spectator"}
+		ch, _ := m.AddSubscriber(spectator)
+
+		m.handleInit(spectator)
+
+		assertUpdateMessage(t, ch, 3, json.RawMessage(`"public"`))
+	})
+
+	t.Run("sends state only to the matching player's subscribers", func(t *testing.T) {
+		_, game := makeCountingGameStub(0, domain.OpenGameStatus)
+		m := makeMatch(game, MatchDbServiceStub{})
+		ch1, _ := m.AddSubscriber(Player1)
+		ch2, _ := m.AddSubscriber(Player2)
+
+		m.handleInit(Player1)
+
+		assertUpdateMessage(t, ch1, 3, json.RawMessage(`0`))
+		select {
+		case <-ch2:
+			t.Error("Player2 channel received a message, want none")
+		default:
+		}
+	})
 }
 
 func TestRemoveSubscriber(t *testing.T) {
