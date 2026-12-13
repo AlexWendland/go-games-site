@@ -29,14 +29,6 @@ type GameHandler struct {
 	gameManager GameManager
 }
 
-type CreateLobbyRequest struct {
-	GameType string `json:"game_type"`
-}
-
-type CreateLobbyResponse struct {
-	LobbyId string `json:"lobby_id"`
-}
-
 func (h *GameHandler) CreateLobby(w http.ResponseWriter, r *http.Request) {
 	user, ok := h.authService.UserFromRequest(r)
 	if !ok {

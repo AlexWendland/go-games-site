@@ -17,16 +17,16 @@ type AiUser struct {
 }
 
 type Game struct {
-	ID           int64
-	GameID       string
-	GameType     string
-	Status       string
-	CreatedBy    int64
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
-	FinishedAt   *time.Time
-	StateVersion int64
-	State        json.RawMessage
+	ID         int64
+	GameID     string
+	GameType   string
+	Status     string
+	CreatedBy  int64
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+	FinishedAt *time.Time
+	State      json.RawMessage
+	Metadata   json.RawMessage
 }
 
 type GameEvent struct {
@@ -34,8 +34,6 @@ type GameEvent struct {
 	GameID         int64
 	Position       int64
 	SequenceNumber int64
-	EventVersion   int64
-	EventType      string
 	Data           json.RawMessage
 	CreatedAt      time.Time
 }
@@ -47,6 +45,7 @@ type Position struct {
 	AiUserID *int64
 	Position int64
 	JoinedAt time.Time
+	LeftAt   *time.Time
 }
 
 type Session struct {

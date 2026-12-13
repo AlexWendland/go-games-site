@@ -20,10 +20,10 @@ type Session struct {
 }
 
 type PlayerId struct {
-	UserId string
+	UserId string `json:"user_id"`
 }
 
 type PlayerPosition struct {
-	Position PlayerPositionNumber
-	Player   PlayerId
+	Position PlayerPositionNumber `json:"position"`
+	Player   PlayerId             `json:"player"`
 }

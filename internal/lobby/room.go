@@ -35,24 +35,28 @@ type Subscriber struct {
 type Lobby struct {
 	game             GameSettings
 	gameId           string
+	hostId           domain.PlayerId
 	inputChannel     chan GameAction
 	onStart          OnStartFunc
 	subscribers      map[int]Subscriber
 	positionToPlayer map[domain.PlayerPositionNumber]domain.PlayerId
+	connectedPlayers map[domain.PlayerId]int
 	messageCount     int
 	subCount         int
 	cancel           func()
 	subMutex         sync.Mutex
 }
 
-func CreateLobby(gameId string, game GameSettings, onStart OnStartFunc) *Lobby {
+func CreateLobby(gameId string, hostId domain.PlayerId, game GameSettings, onStart OnStartFunc) *Lobby {
 	return &Lobby{
 		game:             game,
 		gameId:           gameId,
+		hostId:           hostId,
 		inputChannel:     make(chan GameAction, ChannelSize),
 		onStart:          onStart,
 		subscribers:      make(map[int]Subscriber),
 		positionToPlayer: make(map[domain.PlayerPositionNumber]domain.PlayerId),
+		connectedPlayers: make(map[domain.PlayerId]int),
 	}
 }
 
@@ -76,6 +80,10 @@ func (l *Lobby) Serve(ctx context.Context, onShutdown func()) {
 			case StartAction:
 				l.handleStartAction(message.UserId)
 				return
+			case ConnectedAction:
+				l.handleConnected(message.UserId)
+			case DisconnectedAction:
+				l.handleDisconnected(message.UserId)
 			default:
 				slog.Error("Invalid action", "gameId", l.gameId, "action", message)
 			}
@@ -85,8 +93,6 @@ func (l *Lobby) Serve(ctx context.Context, onShutdown func()) {
 
 func (l *Lobby) AddSubscriber(playerId domain.PlayerId) (<-chan json.RawMessage, int) {
 	l.subMutex.Lock()
-	defer l.subMutex.Unlock()
-
 	id := l.subCount
 	subscriberChannel := make(chan json.RawMessage, ChannelSize)
 	l.subscribers[id] = Subscriber{
@@ -94,25 +100,35 @@ func (l *Lobby) AddSubscriber(playerId domain.PlayerId) (<-chan json.RawMessage,
 		channel: subscriberChannel,
 	}
 	l.subCount++
+	l.subMutex.Unlock()
+
+	select {
+	case l.inputChannel <- GameAction{ActionType: ConnectedAction, UserId: playerId}:
+	default:
+	}
 	return subscriberChannel, id
 }
 
 func (l *Lobby) RemoveSubscriber(subId int) {
 	l.subMutex.Lock()
-	defer l.subMutex.Unlock()
-
 	subscriber, ok := l.subscribers[subId]
 	if !ok {
+		l.subMutex.Unlock()
 		return
 	}
 	close(subscriber.channel)
 	delete(l.subscribers, subId)
+	noMoreSubscribers := len(l.subscribers) == 0
+	userId := subscriber.player
+	l.subMutex.Unlock()
 
-	if l.cancel == nil {
-		return
-	}
-	if len(l.subscribers) == 0 {
+	if l.cancel != nil && noMoreSubscribers {
 		l.cancel()
+	}
+
+	select {
+	case l.inputChannel <- GameAction{ActionType: DisconnectedAction, UserId: userId}:
+	default:
 	}
 }
 
@@ -156,6 +172,49 @@ func (l *Lobby) handleLeaveLobbyAction(userId domain.PlayerId, position domain.P
 	return nil
 }
 
+func (l *Lobby) buildLobbyPayload() (json.RawMessage, error) {
+	var lobbyPlayers []domain.PlayerPosition
+	for position, player := range l.positionToPlayer {
+		lobbyPlayers = append(lobbyPlayers, domain.PlayerPosition{Position: position, Player: player})
+	}
+	connectedUsers := make([]domain.PlayerId, 0, len(l.connectedPlayers))
+	for userId := range l.connectedPlayers {
+		connectedUsers = append(connectedUsers, userId)
+	}
+	return json.Marshal(LobbyUpdatePayload{
+		HostId:         l.hostId,
+		Players:        lobbyPlayers,
+		ConnectedUsers: connectedUsers,
+		Settings:       l.game.GetSettings(),
+	})
+}
+
+func (l *Lobby) broadcastLobbyState() {
+	payload, err := l.buildLobbyPayload()
+	if err != nil {
+		slog.Error("failed to marshal lobby state", "gameId", l.gameId)
+		return
+	}
+	l.broadcast(l.messageCount, domain.LobbyUpdateType, func(domain.PlayerId) json.RawMessage {
+		return payload
+	})
+}
+
+func (l *Lobby) handleConnected(userId domain.PlayerId) {
+	l.connectedPlayers[userId]++
+	l.broadcastLobbyState()
+	l.messageCount++
+}
+
+func (l *Lobby) handleDisconnected(userId domain.PlayerId) {
+	l.connectedPlayers[userId]--
+	if l.connectedPlayers[userId] <= 0 {
+		delete(l.connectedPlayers, userId)
+	}
+	l.broadcastLobbyState()
+	l.messageCount++
+}
+
 // handleLobbyAction expects payload:
 //
 //	{"action": "join"/"leave"/"settings"/..., "data": {...}}
@@ -175,6 +234,8 @@ func (l *Lobby) handleLobbyAction(userId domain.PlayerId, payload json.RawMessag
 		if err := l.handleJoinLobbyAction(userId, data.Position); err != nil {
 			return
 		}
+		l.broadcastLobbyState()
+		l.messageCount++
 	case "leave":
 		var data JoinLeaveData
 		if err := json.Unmarshal(action.Data, &data); err != nil {
@@ -184,27 +245,13 @@ func (l *Lobby) handleLobbyAction(userId domain.PlayerId, payload json.RawMessag
 		if err := l.handleLeaveLobbyAction(userId, data.Position); err != nil {
 			return
 		}
+		l.broadcastLobbyState()
+		l.messageCount++
 	case "settings":
 		l.handleSettingsAction(userId, action.Data)
-		return
 	default:
 		l.sendErrorToUser(userId, l.messageCount, "invalid lobby action")
-		return
 	}
-	// Only join/leave reach here — broadcast updated positions.
-	var lobbyPlayers []domain.PlayerPosition
-	for position, player := range l.positionToPlayer {
-		lobbyPlayers = append(lobbyPlayers, domain.PlayerPosition{Position: position, Player: player})
-	}
-	lobbyPayload, err := json.Marshal(LobbyUpdatePayload{lobbyPlayers})
-	if err != nil {
-		slog.Error("failed to marshal lobby update", "gameId", l.gameId)
-		return
-	}
-	l.broadcast(l.messageCount, domain.LobbyUpdateType, func(domain.PlayerId) json.RawMessage {
-		return lobbyPayload
-	})
-	l.messageCount++
 }
 
 func (l *Lobby) handleSettingsAction(userId domain.PlayerId, data json.RawMessage) {
@@ -225,7 +272,10 @@ func (l *Lobby) handleSettingsAction(userId domain.PlayerId, data json.RawMessag
 }
 
 func (l *Lobby) handleStartAction(userId domain.PlayerId) {
-	// TODO: validate userId is the host and all players are ready.
+	if userId != l.hostId {
+		l.sendErrorToUser(userId, l.messageCount, "only the host can start the game")
+		return
+	}
 	slog.Info("game starting", "gameId", l.gameId, "startedBy", userId)
 	positions := make(map[domain.PlayerPositionNumber]domain.PlayerId, len(l.positionToPlayer))
 	for pos, player := range l.positionToPlayer {
