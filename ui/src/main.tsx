@@ -5,6 +5,7 @@ import "./main.css";
 import Home from "./pages/Home";
 import Game from "./pages/Game";
 import Account from "./pages/Account";
+import Lobby from "./pages/Lobby";
 import Layout from "./components/Layout";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
@@ -17,6 +18,7 @@ createRoot(document.getElementById("root")!).render(
           <Route element={<Layout />}>
             <Route path="/" element={<Home />} />
             <Route path="/game/:id" element={<Game />} />
+            <Route path="/lobby/:gameType/:id" element={<Lobby />} />
             <Route path="/account" element={<Account />} />
           </Route>
         </Routes>

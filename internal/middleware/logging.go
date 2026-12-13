@@ -1,7 +1,10 @@
 package middleware
 
 import (
+	"bufio"
+	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"time"
 )
@@ -16,6 +19,14 @@ type responseRecorder struct {
 func (rr *responseRecorder) WriteHeader(status int) {
 	rr.status = status
 	rr.ResponseWriter.WriteHeader(status)
+}
+
+func (rr *responseRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	hijacker, ok := rr.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, fmt.Errorf("response writer does not implement http.Hijacker")
+	}
+	return hijacker.Hijack()
 }
 
 // Logging logs the method, path, response status, and duration of each request.

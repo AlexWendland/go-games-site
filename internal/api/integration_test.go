@@ -85,19 +85,24 @@ func TestIntegration_lobbyToMatch(t *testing.T) {
 	}
 	lobbyPath := "/lobby/" + createResp.LobbyId + "/ws"
 
-	// Player1 connects and takes position 0.
-	// We read the lobby_update before player2 connects to avoid a race where
-	// player2 receives player1's join broadcast before subscribing.
+	// Player1 connects; the lobby immediately broadcasts the connected-player list.
 	conn1 := dialWS(t, server, lobbyPath, "player1")
 	defer func() { _ = conn1.Close() }()
+	assertWsMessageType(t, conn1, domain.LobbyUpdateType) // connected broadcast
+
+	// Player1 takes position 0.
 	if err := conn1.WriteMessage(websocket.TextMessage, []byte(`{"action":"join","data":{"position":0}}`)); err != nil {
 		t.Fatalf("write join: %v", err)
 	}
-	assertWsMessageType(t, conn1, domain.LobbyUpdateType)
+	assertWsMessageType(t, conn1, domain.LobbyUpdateType) // join broadcast
 
-	// Player2 connects and takes position 1.
+	// Player2 connects; both players receive the connected broadcast.
 	conn2 := dialWS(t, server, lobbyPath, "player2")
 	defer func() { _ = conn2.Close() }()
+	assertWsMessageType(t, conn1, domain.LobbyUpdateType) // connected broadcast (both)
+	assertWsMessageType(t, conn2, domain.LobbyUpdateType) // connected broadcast (both)
+
+	// Player2 takes position 1; both receive the join broadcast.
 	if err := conn2.WriteMessage(websocket.TextMessage, []byte(`{"action":"join","data":{"position":1}}`)); err != nil {
 		t.Fatalf("write join: %v", err)
 	}

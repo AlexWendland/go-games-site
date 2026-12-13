@@ -42,7 +42,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/game/tictactoe": {
+    "/api/lobby": {
         parameters: {
             query?: never;
             header?: never;
@@ -51,23 +51,23 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create tictactoe game */
-        post: operations["createGame"];
+        /** Create a lobby for a given game type */
+        post: operations["createLobby"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/game/{game_id}/metadata": {
+    "/api/lobby/{lobby_id}/ws": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Gets the metadata of a given game id */
-        get: operations["getGameMetadata"];
+        /** WebSocket connection for a lobby. Upgrade with `Upgrade: websocket`. Messages flow in both directions as JSON. */
+        get: operations["lobbyWebSocket"];
         put?: never;
         post?: never;
         delete?: never;
@@ -76,34 +76,17 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/game/{game_id}/stream": {
+    "/api/match/{match_id}/ws": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Subscribe to the game event stream */
-        get: operations["getGameStream"];
+        /** WebSocket connection for an active match. Upgrade with `Upgrade: websocket`. The client sends move payloads; the server sends GameUpdate messages with the new game state. */
+        get: operations["matchWebSocket"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/game/{game_id}/action": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Make an action within the game */
-        post: operations["makeAction"];
         delete?: never;
         options?: never;
         head?: never;
@@ -134,21 +117,47 @@ export interface components {
         Error: {
             message?: string;
         };
-        GameCreatedResponse: {
-            game_id: string;
-        };
-        GameMetadataResponse: {
+        CreateLobbyRequest: {
+            /** @description Game type identifier (e.g. "tictactoe") */
             game_type: string;
-            metadata?: {
-                [key: string]: unknown;
-            };
         };
-        GameActionRequest: {
-            /** @description Command type */
-            type: string;
+        CreateLobbyResponse: {
+            lobby_id: string;
+        };
+        /** @description All server-to-client WebSocket messages share this envelope. `type` determines how to interpret `payload`. */
+        GameUpdate: {
+            /** @enum {string} */
+            type: "lobby" | "settings" | "state" | "game_started" | "error";
+            sequence_number: number;
             payload: {
                 [key: string]: unknown;
             };
+        };
+        LobbyJoinAction: {
+            /** @enum {string} */
+            action: "join";
+            data: {
+                position: number;
+            };
+        };
+        LobbyLeaveAction: {
+            /** @enum {string} */
+            action: "leave";
+            data: {
+                position: number;
+            };
+        };
+        LobbySettingsAction: {
+            /** @enum {string} */
+            action: "settings";
+            /** @description Game-specific settings object (e.g. {"time_per_move": 30, "starting_player": "x"} for tictactoe) */
+            data: {
+                [key: string]: unknown;
+            };
+        };
+        LobbyStartAction: {
+            /** @enum {string} */
+            action: "start";
         };
     };
     responses: {
@@ -177,15 +186,6 @@ export interface components {
             };
             content: {
                 "application/json": components["schemas"]["Error"];
-            };
-        };
-        /** @description Game created */
-        CreatedGame: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["GameCreatedResponse"];
             };
         };
     };
@@ -344,91 +344,67 @@ export interface operations {
             };
         };
     };
-    createGame: {
+    createLobby: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
-        responses: {
-            201: components["responses"]["CreatedGame"];
-            401: components["responses"]["Unauthorised"];
-        };
-    };
-    getGameMetadata: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                game_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Game metadata */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["GameMetadataResponse"];
-                };
-            };
-            401: components["responses"]["Unauthorised"];
-            404: components["responses"]["NotFound"];
-        };
-    };
-    getGameStream: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                game_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Game event stream */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/event-stream": string;
-                };
-            };
-            401: components["responses"]["Unauthorised"];
-            404: components["responses"]["NotFound"];
-        };
-    };
-    makeAction: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                game_id: string;
-            };
-            cookie?: never;
-        };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["GameActionRequest"];
+                "application/json": components["schemas"]["CreateLobbyRequest"];
             };
         };
         responses: {
-            /** @description Request to make action placed */
-            200: {
+            /** @description Lobby created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateLobbyResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorised"];
+        };
+    };
+    lobbyWebSocket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lobby_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Switching Protocols — WebSocket connection established */
+            101: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Invalid move */
-            400: {
+            401: components["responses"]["Unauthorised"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    matchWebSocket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                match_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Switching Protocols — WebSocket connection established */
+            101: {
                 headers: {
                     [name: string]: unknown;
                 };

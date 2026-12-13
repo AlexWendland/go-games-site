@@ -13,9 +13,9 @@ run-ui-backend: build
 	GAMES_ALLOWED_ORIGINS=http://localhost:5173 \
 	./bin/server
 
-#   Run frontend dev server pointing at backend on :8080
+#   Run frontend dev server; Vite proxies /api to BACKEND_URL (default :8080)
 run-ui-frontend:
-	cd ui && VITE_BACKEND_URL=$${BACKEND_URL:-http://localhost:8080} npm run dev
+	cd ui && BACKEND_URL=$${BACKEND_URL:-http://localhost:8080} npm run dev
 
 # Code generation
 generate: ui-build

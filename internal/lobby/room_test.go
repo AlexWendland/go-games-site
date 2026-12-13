@@ -60,6 +60,7 @@ func makeLobbyLobby(positions []domain.PlayerPosition, maxPlayers domain.PlayerP
 	return &Lobby{
 		subscribers:      make(map[int]Subscriber),
 		positionToPlayer: positionToPlayer,
+		connectedPlayers: make(map[domain.PlayerId]int),
 		game:             GameSettingsStub{getMaxPlayers: func() domain.PlayerPositionNumber { return maxPlayers }},
 		messageCount:     0,
 	}
@@ -160,10 +161,13 @@ func TestCreateLobby(t *testing.T) {
 		return "match-id", nil
 	}
 
-	lobby := CreateLobby("abcde", game, onStart)
+	lobby := CreateLobby("abcde", Player1, game, onStart)
 
 	if lobby.gameId != "abcde" {
 		t.Errorf("gameId = %s, want abcde", lobby.gameId)
+	}
+	if lobby.hostId != Player1 {
+		t.Errorf("hostId = %v, want %v", lobby.hostId, Player1)
 	}
 	if len(lobby.positionToPlayer) != 0 {
 		t.Error("expected empty positionToPlayer")
@@ -584,6 +588,7 @@ func Test_handleStartAction(t *testing.T) {
 			{Position: 0, Player: Player1},
 			{Position: 1, Player: Player2},
 		}, 2)
+		l.hostId = Player1
 		l.onStart = func(positions map[domain.PlayerPositionNumber]domain.PlayerId, settings json.RawMessage) (string, error) {
 			receivedPositions = positions
 			receivedSettings = settings
@@ -604,6 +609,7 @@ func Test_handleStartAction(t *testing.T) {
 	t.Run("passes a copy so caller mutations do not affect lobby", func(t *testing.T) {
 		var received map[domain.PlayerPositionNumber]domain.PlayerId
 		l := makeLobbyLobby([]domain.PlayerPosition{{Position: 0, Player: Player1}}, 2)
+		l.hostId = Player1
 		l.onStart = func(positions map[domain.PlayerPositionNumber]domain.PlayerId, _ json.RawMessage) (string, error) {
 			received = positions
 			return "match-id", nil
@@ -614,6 +620,35 @@ func Test_handleStartAction(t *testing.T) {
 
 		if l.positionToPlayer[0] != Player1 {
 			t.Error("mutation of received map affected lobby state")
+		}
+	})
+
+	t.Run("non-host gets an error and onStart is not called", func(t *testing.T) {
+		started := false
+		l := makeLobbyLobby(nil, 2)
+		l.hostId = Player1
+		l.onStart = func(_ map[domain.PlayerPositionNumber]domain.PlayerId, _ json.RawMessage) (string, error) {
+			started = true
+			return "match-id", nil
+		}
+		ch, _ := l.AddSubscriber(Player2)
+
+		l.handleStartAction(Player2)
+
+		if started {
+			t.Error("onStart should not be called when a non-host sends start")
+		}
+		select {
+		case msg := <-ch:
+			var update GameUpdate
+			if err := json.Unmarshal(msg, &update); err != nil {
+				t.Fatalf("could not unmarshal GameUpdate: %v", err)
+			}
+			if update.MessageType != domain.ErrorUpdateType {
+				t.Errorf("MessageType = %s, want %s", update.MessageType, domain.ErrorUpdateType)
+			}
+		default:
+			t.Error("expected error message on channel for non-host start attempt")
 		}
 	})
 }
@@ -708,17 +743,124 @@ func Test_Serve_callsOnStartAndExits(t *testing.T) {
 		return "match-id", nil
 	}
 	game := GameSettingsStub{getMaxPlayers: func() domain.PlayerPositionNumber { return 2 }}
-	l := CreateLobby("game1", game, onStart)
+	l := CreateLobby("game1", Player1, game, onStart)
 
 	done := make(chan struct{})
 	go func() {
 		l.Serve(context.Background(), func() { close(done) })
 	}()
 
-	l.GetInputChannel() <- GameAction{ActionType: StartAction}
+	l.GetInputChannel() <- GameAction{ActionType: StartAction, UserId: Player1}
 	<-done
 
 	if !started {
 		t.Error("expected onStart to have been called")
 	}
+}
+
+func TestAddSubscriber_queuesConnectedAction(t *testing.T) {
+	l := CreateLobby("game-id", Player1, GameSettingsStub{getMaxPlayers: func() domain.PlayerPositionNumber { return 2 }}, nil)
+
+	l.AddSubscriber(Player1)
+
+	select {
+	case action := <-l.inputChannel:
+		if action.ActionType != ConnectedAction {
+			t.Errorf("ActionType = %d, want ConnectedAction (%d)", action.ActionType, ConnectedAction)
+		}
+		if action.UserId != Player1 {
+			t.Errorf("UserId = %v, want %v", action.UserId, Player1)
+		}
+	default:
+		t.Error("expected ConnectedAction on input channel after AddSubscriber")
+	}
+}
+
+func readLobbyPayload(t *testing.T, ch <-chan json.RawMessage) LobbyUpdatePayload {
+	t.Helper()
+	select {
+	case msg := <-ch:
+		var update GameUpdate
+		if err := json.Unmarshal(msg, &update); err != nil {
+			t.Fatalf("unmarshal GameUpdate: %v", err)
+		}
+		if update.MessageType != domain.LobbyUpdateType {
+			t.Fatalf("message type = %q, want %q", update.MessageType, domain.LobbyUpdateType)
+		}
+		var payload LobbyUpdatePayload
+		if err := json.Unmarshal(update.Payload, &payload); err != nil {
+			t.Fatalf("unmarshal LobbyUpdatePayload: %v", err)
+		}
+		return payload
+	default:
+		t.Fatal("expected lobby broadcast on channel, got none")
+		return LobbyUpdatePayload{}
+	}
+}
+
+func TestHandleConnected(t *testing.T) {
+	t.Run("adds to count and broadcasts state to all subscribers", func(t *testing.T) {
+		l := makeLobbyLobby(nil, 2)
+		ch1, _ := l.AddSubscriber(Player1)
+		ch2, _ := l.AddSubscriber(Player2)
+
+		l.handleConnected(Player1)
+
+		if l.connectedPlayers[Player1] != 1 {
+			t.Errorf("connectedPlayers[Player1] = %d, want 1", l.connectedPlayers[Player1])
+		}
+		payload1 := readLobbyPayload(t, ch1)
+		payload2 := readLobbyPayload(t, ch2)
+		if len(payload1.ConnectedUsers) != 1 || payload1.ConnectedUsers[0] != Player1 {
+			t.Errorf("ch1 connected users = %v, want [%v]", payload1.ConnectedUsers, Player1)
+		}
+		if len(payload2.ConnectedUsers) != 1 || payload2.ConnectedUsers[0] != Player1 {
+			t.Errorf("ch2 connected users = %v, want [%v]", payload2.ConnectedUsers, Player1)
+		}
+	})
+
+	t.Run("increments count for multiple connections from the same player", func(t *testing.T) {
+		l := makeLobbyLobby(nil, 2)
+		ch, _ := l.AddSubscriber(Player1)
+
+		l.handleConnected(Player1)
+		<-ch
+		l.handleConnected(Player1)
+		<-ch
+
+		if l.connectedPlayers[Player1] != 2 {
+			t.Errorf("connectedPlayers[Player1] = %d, want 2", l.connectedPlayers[Player1])
+		}
+	})
+}
+
+func TestHandleDisconnected(t *testing.T) {
+	t.Run("removes player when count reaches zero and broadcasts", func(t *testing.T) {
+		l := makeLobbyLobby(nil, 2)
+		l.connectedPlayers[Player1] = 1
+		ch, _ := l.AddSubscriber(Player2)
+
+		l.handleDisconnected(Player1)
+
+		if _, ok := l.connectedPlayers[Player1]; ok {
+			t.Error("Player1 still in connectedPlayers after full disconnect")
+		}
+		payload := readLobbyPayload(t, ch)
+		if len(payload.ConnectedUsers) != 0 {
+			t.Errorf("connected users = %v, want []", payload.ConnectedUsers)
+		}
+	})
+
+	t.Run("decrements without removing when player still has connections", func(t *testing.T) {
+		l := makeLobbyLobby(nil, 2)
+		l.connectedPlayers[Player1] = 2
+		ch, _ := l.AddSubscriber(Player1)
+
+		l.handleDisconnected(Player1)
+		<-ch
+
+		if l.connectedPlayers[Player1] != 1 {
+			t.Errorf("connectedPlayers[Player1] = %d, want 1", l.connectedPlayers[Player1])
+		}
+	})
 }

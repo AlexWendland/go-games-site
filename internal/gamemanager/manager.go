@@ -45,7 +45,7 @@ func (m *Manager) CreateLobby(gameType string, hostId domain.PlayerId) (string, 
 	settings := factory.NewSettings()
 	onStart := m.buildOnStartFunc(factory)
 
-	l := lobby.CreateLobby(lobbyId, settings, onStart)
+	l := lobby.CreateLobby(lobbyId, hostId, settings, onStart)
 	m.mu.Lock()
 	m.lobbies[lobbyId] = l
 	m.mu.Unlock()

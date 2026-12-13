@@ -185,7 +185,7 @@ paths:
           $ref: '#/components/responses/NotFound'
       x-websocket-messages:
         client-to-server:
-          - description: Game-specific move payload (e.g. `{"position": 4}` for tictactoe)
+          - description: 'Game-specific move payload (e.g. {"position": 4} for tictactoe)'
             schema:
               type: object
               additionalProperties: true
@@ -327,7 +327,7 @@ components:
           enum: [settings]
         data:
           type: object
-          description: Game-specific settings object (e.g. `{"time_per_move": 30, "starting_player": "x"}` for tictactoe)
+          description: 'Game-specific settings object (e.g. {"time_per_move": 30, "starting_player": "x"} for tictactoe)'
           additionalProperties: true
 
     LobbyStartAction:

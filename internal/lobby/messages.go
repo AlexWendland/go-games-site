@@ -9,6 +9,8 @@ import (
 const (
 	LobbyAction = iota
 	StartAction
+	ConnectedAction
+	DisconnectedAction
 )
 
 type GameAction struct {
@@ -37,7 +39,10 @@ type JoinLeaveData struct {
 }
 
 type LobbyUpdatePayload struct {
-	Players []domain.PlayerPosition `json:"players"`
+	HostId         domain.PlayerId         `json:"host_id"`
+	Players        []domain.PlayerPosition `json:"players"`
+	ConnectedUsers []domain.PlayerId       `json:"connected_users"`
+	Settings       json.RawMessage         `json:"settings"`
 }
 
 type SettingsUpdatePayload struct {
