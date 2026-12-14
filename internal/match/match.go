@@ -57,6 +57,7 @@ type Match struct {
 	dbService        MatchDbService
 	subscribers      map[int]Subscriber
 	positionToPlayer map[domain.PlayerPositionNumber]domain.PlayerId
+	connectedPlayers map[domain.PlayerId]int
 	eventCount       int
 	subCount         int
 	cancel           func()
@@ -75,6 +76,7 @@ func CreateMatch(ctx context.Context, game Game, gameId string, positions map[do
 		dbService:        db,
 		subscribers:      make(map[int]Subscriber),
 		positionToPlayer: positions,
+		connectedPlayers: make(map[domain.PlayerId]int),
 		eventCount:       eventCount,
 	}, nil
 }
@@ -106,6 +108,10 @@ func (m *Match) Serve(ctx context.Context, onShutdown func()) {
 				m.handleTimedEvent(matchCtx, eventID)
 			case InitAction:
 				m.handleInit(message.UserId)
+			case ConnectedAction:
+				m.handleConnected(message.UserId)
+			case DisconnectedAction:
+				m.handleDisconnected(message.UserId)
 			default:
 				slog.Error("Invalid action", "gameId", m.gameId, "action", message)
 			}
@@ -124,25 +130,28 @@ func (m *Match) AddSubscriber(playerId domain.PlayerId) (<-chan json.RawMessage,
 	m.subCount++
 	m.subMutex.Unlock()
 
-	// Ask the Serve goroutine to send the current state to this subscriber.
-	// Non-blocking: if inputChannel is nil (e.g. in tests) or full, skip safely.
 	select {
 	case m.inputChannel <- MatchAction{ActionType: InitAction, UserId: playerId}:
 	default:
 	}
+	// Goroutine guarantees delivery without blocking if the channel is momentarily full.
+	go func() { m.inputChannel <- MatchAction{ActionType: ConnectedAction, UserId: playerId} }()
 	return subscriberChannel, id
 }
 
 func (m *Match) RemoveSubscriber(subId int) {
 	m.subMutex.Lock()
-	defer m.subMutex.Unlock()
-
 	subscriber, ok := m.subscribers[subId]
 	if !ok {
+		m.subMutex.Unlock()
 		return
 	}
 	close(subscriber.channel)
 	delete(m.subscribers, subId)
+	userId := subscriber.player
+	m.subMutex.Unlock()
+
+	go func() { m.inputChannel <- MatchAction{ActionType: DisconnectedAction, UserId: userId} }()
 }
 
 func (m *Match) getPlayerPosition(targetPlayer domain.PlayerId) (domain.PlayerPositionNumber, bool) {
@@ -153,6 +162,58 @@ func (m *Match) getPlayerPosition(targetPlayer domain.PlayerId) (domain.PlayerPo
 	}
 	var zero domain.PlayerPositionNumber
 	return zero, false
+}
+
+func (m *Match) connectedPositionsList() []int {
+	positions := make([]int, 0, len(m.positionToPlayer))
+	for position, player := range m.positionToPlayer {
+		if _, connected := m.connectedPlayers[player]; connected {
+			positions = append(positions, int(position))
+		}
+	}
+	return positions
+}
+
+func (m *Match) handleConnected(userId domain.PlayerId) {
+	m.connectedPlayers[userId]++
+	m.broadcastConnectionUpdate()
+}
+
+func (m *Match) handleDisconnected(userId domain.PlayerId) {
+	m.connectedPlayers[userId]--
+	if m.connectedPlayers[userId] <= 0 {
+		delete(m.connectedPlayers, userId)
+	}
+	m.broadcastConnectionUpdate()
+}
+
+func (m *Match) broadcastConnectionUpdate() {
+	positions := m.connectedPositionsList()
+	deadIds := make([]int, 0)
+
+	m.subMutex.Lock()
+	for id, subscriber := range m.subscribers {
+		message := GameUpdate{
+			MessageType:        domain.ConnectionUpdateType,
+			SequenceNumber:     m.eventCount,
+			Payload:            json.RawMessage(`{}`),
+			ConnectedPositions: positions,
+		}
+		encodedMessage, err := json.Marshal(message)
+		if err != nil {
+			continue
+		}
+		select {
+		case subscriber.channel <- encodedMessage:
+		default:
+			deadIds = append(deadIds, id)
+		}
+	}
+	m.subMutex.Unlock()
+
+	for _, id := range deadIds {
+		m.RemoveSubscriber(id)
+	}
 }
 
 func (m *Match) handleMoveAction(ctx context.Context, userId domain.PlayerId, payload json.RawMessage) {
@@ -288,11 +349,14 @@ func (m *Match) broadcast(sequenceNumber int, messageType string, payloadFor fun
 
 func (m *Match) handleInit(userId domain.PlayerId) {
 	position, inGame := m.getPlayerPosition(userId)
-	payloadFor := func() json.RawMessage {
-		if inGame {
-			return m.game.GetPlayerState(position)
-		}
-		return m.game.GetPublicState()
+	var playerPosition *int
+	if inGame {
+		p := int(position)
+		playerPosition = &p
+	}
+	payload := m.game.GetPublicState()
+	if inGame {
+		payload = m.game.GetPlayerState(position)
 	}
 
 	deadIds := make([]int, 0)
@@ -302,9 +366,11 @@ func (m *Match) handleInit(userId domain.PlayerId) {
 			continue
 		}
 		message := GameUpdate{
-			MessageType:    domain.StateUpdateType,
-			SequenceNumber: m.eventCount,
-			Payload:        payloadFor(),
+			MessageType:        domain.StateUpdateType,
+			SequenceNumber:     m.eventCount,
+			Payload:            payload,
+			ConnectedPositions: m.connectedPositionsList(),
+			PlayerPosition:     playerPosition,
 		}
 		encodedMessage, err := json.Marshal(message)
 		if err != nil {

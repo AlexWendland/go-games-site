@@ -38,9 +38,11 @@ function GameCard({ game }: { game: GameConfig }) {
   }
 
   return (
-    <div className="bg-gray-800 border border-gray-700 rounded-lg p-6 flex flex-col gap-4">
+    <div className="metal-panel border-2 border-[#707070] p-6 flex flex-col gap-4">
       <div>
-        <h2 className="text-xl font-semibold text-orange-200">{game.displayName}</h2>
+        <h2 className="text-2xl font-display text-purple-200">
+          {game.displayName}
+        </h2>
         <p className="mt-1 text-gray-400 text-sm">{game.description}</p>
         <p className="mt-1 text-gray-500 text-sm">{game.maxPlayers} players</p>
       </div>
@@ -49,7 +51,7 @@ function GameCard({ game }: { game: GameConfig }) {
         <button
           onClick={handleCreateLobby}
           disabled={creating}
-          className="mt-auto bg-orange-600 hover:bg-orange-500 disabled:bg-gray-600 disabled:cursor-not-allowed text-white font-medium py-2 px-4 rounded transition-colors"
+          className="mt-auto bg-purple-600 hover:bg-purple-500 disabled:bg-gray-600 disabled:cursor-not-allowed text-white font-medium py-2 px-4 transition-colors"
         >
           {creating ? "Creating…" : "Create Lobby"}
         </button>
@@ -65,8 +67,9 @@ function GameCard({ game }: { game: GameConfig }) {
 export default function Home() {
   return (
     <div className="max-w-4xl mx-auto px-4 py-8">
-      <h1 className="text-3xl font-bold text-orange-200 mb-2">Games</h1>
-      <p className="text-gray-400 mb-8">Choose a game and create a lobby to invite friends.</p>
+      <h1 className="text-5xl mb-8 text-center font-display text-carved">
+        Games
+      </h1>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
         {GAMES.map((game) => (
           <GameCard key={game.id} game={game} />

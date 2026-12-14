@@ -4,10 +4,9 @@ import { useAuth } from "../context/AuthContext";
 import { apiFetch } from "../api/client";
 import { getGame } from "../games";
 import type { GameConfig } from "../games";
-
-function getWsUrl(path: string): string {
-  return window.location.origin.replace(/^http/, "ws") + path;
-}
+import { FloppyDisk, JoinIcon, LeaveIcon } from "../components/icons";
+import { FullPageMessage } from "../components/FullPageMessage";
+import { getWsUrl } from "../api/client";
 
 // ---------------------------------------------------------------------------
 // Types for lobby WebSocket messages
@@ -54,9 +53,11 @@ type LobbyActions = {
 function useLobbyWebSocket(
   lobbyId: string,
   onMatchStart: (matchId: string) => void,
-): { lobbyData: LobbyData; wsError: string | null; connected: boolean; actions: LobbyActions } {
+): { lobbyData: LobbyData; wsError: string | null; connected: boolean; hasConnected: boolean; connectionFailed: boolean; actions: LobbyActions } {
   const [lobbyData, setLobbyData] = useState<LobbyData>(emptyLobby);
   const [connected, setConnected] = useState(false);
+  const [hasConnected, setHasConnected] = useState(false);
+  const [connectionFailed, setConnectionFailed] = useState(false);
   const [wsError, setWsError] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   // Ref so the WS effect does not need to reconnect when the callback changes.
@@ -66,15 +67,24 @@ function useLobbyWebSocket(
   });
 
   useEffect(() => {
+    let cancelled = false;
     const ws = new WebSocket(getWsUrl(`/api/lobby/${lobbyId}/ws`));
     wsRef.current = ws;
 
     ws.onopen = () => {
+      if (cancelled) return;
       setConnected(true);
+      setHasConnected(true);
       setWsError(null);
     };
-    ws.onclose = () => setConnected(false);
-    ws.onerror = () => setWsError("Connection failed — check the lobby ID and try again.");
+    ws.onclose = () => {
+      if (cancelled) return;
+      setConnected(false);
+    };
+    ws.onerror = () => {
+      if (cancelled) return;
+      setConnectionFailed(true);
+    };
 
     ws.onmessage = (event: MessageEvent<string>) => {
       let message: ServerMessage;
@@ -113,7 +123,10 @@ function useLobbyWebSocket(
       }
     };
 
-    return () => ws.close();
+    return () => {
+      cancelled = true;
+      ws.close();
+    };
   }, [lobbyId]);
 
   function send(data: unknown) {
@@ -130,7 +143,7 @@ function useLobbyWebSocket(
       send({ action: "settings", data: settings }),
   };
 
-  return { lobbyData, wsError, connected, actions };
+  return { lobbyData, wsError, connected, hasConnected, connectionFailed, actions };
 }
 
 // ---------------------------------------------------------------------------
@@ -145,26 +158,21 @@ type PlayerDetails = {
   currentPosition: number | null;
 };
 
-type PlayerActions = {
-  onJoin: (position: number) => void;
-  onLeave: (position: number) => void;
-};
-
 type PlayerRowProps = {
   player: PlayerDetails;
   game: GameConfig;
-  actions: PlayerActions;
 };
 
-function PlayerRow({ player, game, actions }: PlayerRowProps) {
+function PlayerRow({ player, game }: PlayerRowProps) {
   const { userId, displayName, isCurrentUser, isHost, currentPosition } = player;
-  const { onJoin, onLeave } = actions;
   return (
-    <div className="flex items-center gap-3 py-2.5 px-4 rounded-lg bg-gray-800 border border-gray-700">
+    <div className="flex items-center gap-3 py-2.5 px-4 metal-panel border border-[#585858]">
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5">
-          <span className="text-sm font-semibold text-gray-100 truncate">{displayName}</span>
-          {isHost && <span className="text-orange-400 text-xs">👑</span>}
+          <span className={`text-sm truncate ${isCurrentUser ? "font-bold text-purple-200" : "font-semibold text-gray-100"}`}>
+            {displayName}
+          </span>
+          {isHost && <span className="text-yellow-400 text-xs">👑</span>}
         </div>
         <span className="text-xs text-gray-500 font-mono truncate block">{userId}</span>
       </div>
@@ -173,28 +181,6 @@ function PlayerRow({ player, game, actions }: PlayerRowProps) {
           ? `Playing as ${game.positionLabels[currentPosition] ?? currentPosition}`
           : "Spectating"}
       </span>
-      {isCurrentUser && (
-        <div className="flex gap-2 shrink-0">
-          {currentPosition !== null ? (
-            <button
-              onClick={() => onLeave(currentPosition)}
-              className="text-xs bg-gray-600 hover:bg-gray-500 text-gray-200 px-2 py-1 rounded transition-colors"
-            >
-              Leave
-            </button>
-          ) : (
-            game.positionLabels.map((label, index) => (
-              <button
-                key={index}
-                onClick={() => onJoin(index)}
-                className="text-xs bg-orange-700 hover:bg-orange-600 text-white px-2 py-1 rounded transition-colors"
-              >
-                Join as {label}
-              </button>
-            ))
-          )}
-        </div>
-      )}
     </div>
   );
 }
@@ -240,7 +226,7 @@ export default function Lobby() {
     [navigate, gameType, auth],
   );
 
-  const { lobbyData, wsError, connected, actions } = useLobbyWebSocket(lobbyId ?? "", onMatchStart);
+  const { lobbyData, wsError, connected, hasConnected, connectionFailed, actions } = useLobbyWebSocket(lobbyId ?? "", onMatchStart);
 
   // Keep refs in sync so onMatchStart always sees the latest values.
   latestLobbyDataRef.current = lobbyData;
@@ -304,9 +290,21 @@ export default function Lobby() {
   );
 
   if (!game) {
+    return <FullPageMessage heading="Game Not Found" body={`There is no game called "${gameType}".`} linkHref="/" linkLabel="Back to games" />;
+  }
+
+  if (auth.status === "unauthenticated") {
+    return <FullPageMessage heading="Login to Join" body="You need to be logged in to join a game." linkHref="/account" linkLabel="Log In" />;
+  }
+
+  if (connectionFailed) {
+    return <FullPageMessage heading="Lobby Not Found" body="That lobby doesn't exist or has already closed." linkHref="/" linkLabel="Back to games" />;
+  }
+
+  if (!hasConnected) {
     return (
-      <div className="max-w-2xl mx-auto px-4 py-8">
-        <p className="text-red-400">Unknown game type: {gameType}</p>
+      <div className="max-w-2xl mx-auto px-4 py-24 text-center">
+        <p className="text-carved">Connecting…</p>
       </div>
     );
   }
@@ -327,29 +325,25 @@ export default function Lobby() {
   return (
     <div className="max-w-2xl mx-auto px-4 py-8">
       {/* Header */}
-      <div className="flex items-center justify-between mb-1">
-        <h1 className="text-3xl font-bold text-orange-200">{game.displayName} Lobby</h1>
-        <span
-          className={`text-xs px-2 py-1 rounded-full font-medium ${
-            connected ? "bg-green-900 text-green-300" : "bg-gray-700 text-gray-400"
-          }`}
-        >
-          {connected ? "Connected" : "Connecting…"}
+      <div className="mb-4">
+        <h1 className="text-5xl font-display text-carved">{game.displayName} Lobby</h1>
+      </div>
+      <button
+        onClick={copyLink}
+        aria-label="Copy invite link"
+        className="group flex items-center gap-2 mb-6"
+      >
+        <span className={`transition-colors ${copySuccess ? "text-green-700" : "text-gray-500 group-hover:text-gray-200"}`}>
+          <FloppyDisk size={42} />
         </span>
-      </div>
-      <div className="flex items-center gap-3 mb-6">
-        <span className="text-gray-500 text-sm font-mono">{lobbyId}</span>
-        <button
-          onClick={copyLink}
-          className="text-xs text-orange-400 hover:text-orange-300 transition-colors"
-        >
-          {copySuccess ? "Copied!" : "Copy invite link"}
-        </button>
-      </div>
+        <span className="text-sm font-mono text-carved">
+          {lobbyId}
+        </span>
+      </button>
 
       {/* Settings banner */}
       {game.SettingsPanel && (
-        <div className="mb-6 bg-gray-800 border border-gray-700 rounded-lg px-4 py-3">
+        <div className="mb-6 metal-panel border border-[#585858] px-4 py-3">
           <div className="flex items-center gap-2 mb-2">
             <span className="text-xs font-medium text-gray-500 uppercase tracking-wide">
               Game settings
@@ -368,19 +362,41 @@ export default function Lobby() {
       <div className="mb-4 flex gap-3">
         {Array.from({ length: game.maxPlayers }, (_, index) => {
           const occupant = lobbyData.players.find((p) => p.position === index);
+          const isMyPosition = occupant?.player.user_id === currentUserId;
+          const canJoin = !occupant && currentUserId !== null && myPosition === null;
           return (
             <div
               key={index}
-              className={`flex-1 rounded-md px-3 py-2 text-sm border ${
-                occupant
-                  ? "bg-orange-900/30 border-orange-700 text-orange-200"
-                  : "bg-gray-800 border-gray-700 text-gray-500"
-              }`}
+              className="flex-1 px-3 py-2 text-sm border metal-panel border-[#585858] flex items-center justify-between gap-2"
             >
-              <span className="font-bold mr-2">{game.positionLabels[index] ?? index}</span>
-              <span className="truncate">
-                {occupant ? resolveDisplayName(occupant.player.user_id) : "Empty"}
-              </span>
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-bold shrink-0 text-gray-100">{game.positionLabels[index] ?? index}</span>
+                <span className={`truncate ${
+                  !occupant ? "text-gray-500" :
+                  occupant.player.user_id === currentUserId ? "text-purple-300 font-semibold" :
+                  "text-gray-100"
+                }`}>
+                  {occupant ? resolveDisplayName(occupant.player.user_id) : "Empty"}
+                </span>
+              </div>
+              {isMyPosition && (
+                <button
+                  onClick={() => actions.leavePosition(index)}
+                  className="shrink-0 text-red-500 hover:text-red-300 transition-colors"
+                  title="Leave position"
+                >
+                  <LeaveIcon size={18} />
+                </button>
+              )}
+              {canJoin && (
+                <button
+                  onClick={() => actions.joinPosition(index)}
+                  className="shrink-0 text-green-500 hover:text-green-300 transition-colors"
+                  title={`Join as ${game.positionLabels[index] ?? index}`}
+                >
+                  <JoinIcon size={18} />
+                </button>
+              )}
             </div>
           );
         })}
@@ -388,12 +404,12 @@ export default function Lobby() {
 
       {/* Connected players */}
       <div className="mb-6">
-        <div className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">
+        <div className="text-xs font-medium uppercase tracking-wide mb-2 text-carved">
           Players ({lobbyData.connected_users.length} connected)
         </div>
         <div className="flex flex-col gap-1.5">
           {sortedConnectedUsers.length === 0 ? (
-            <p className="text-gray-600 text-sm py-2 text-center">No players connected yet</p>
+            <p className="text-sm py-2 text-center text-carved">No players connected yet</p>
           ) : (
             sortedConnectedUsers.map((user) => {
               const position =
@@ -409,7 +425,6 @@ export default function Lobby() {
                     currentPosition: position,
                   }}
                   game={game}
-                  actions={{ onJoin: actions.joinPosition, onLeave: actions.leavePosition }}
                 />
               );
             })
@@ -418,7 +433,7 @@ export default function Lobby() {
       </div>
 
       {wsError && (
-        <div className="mb-4 bg-red-900/40 border border-red-700 rounded-md px-4 py-3 text-red-300 text-sm">
+        <div className="mb-4 bg-red-900 border border-red-700 px-4 py-3 text-red-200 text-sm">
           {wsError}
         </div>
       )}
@@ -428,18 +443,18 @@ export default function Lobby() {
         {isHost && allPositionsFilled && (
           <button
             onClick={actions.startGame}
-            className="w-full bg-green-700 hover:bg-green-600 text-white font-semibold py-3 px-6 rounded-lg transition-colors text-lg"
+            className="w-full bg-green-700 hover:bg-green-600 text-white font-semibold py-3 px-6 transition-colors text-lg"
           >
             Start Game
           </button>
         )}
         {myPosition === null && connected && (
-          <p className="text-center text-gray-400 text-sm">
-            Click <strong>Join as X/O</strong> next to your name to take a position.
+          <p className="text-center text-sm text-carved">
+            Click a position above to join the game.
           </p>
         )}
         {isHost && !allPositionsFilled && (
-          <p className="text-center text-gray-500 text-sm">
+          <p className="text-center text-sm text-carved">
             Waiting for {game.maxPlayers - lobbyData.players.length} more player
             {game.maxPlayers - lobbyData.players.length !== 1 ? "s" : ""}…
           </p>

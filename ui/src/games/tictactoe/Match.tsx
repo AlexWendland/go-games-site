@@ -1,10 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MatchComponentProps } from "../types";
 import { PlayerCard } from "../../components/match/PlayerCard";
-
-function getWsUrl(path: string): string {
-  return window.location.origin.replace(/^http/, "ws") + path;
-}
+import { getWsUrl } from "../../api/client";
 
 type TicTacToeState = {
   board: string[];
@@ -18,6 +15,8 @@ type ServerMessage = {
   type: string;
   sequence_number: number;
   payload: unknown;
+  connected_positions?: number[];
+  player_position?: number | null;
 };
 
 const winLines = [
@@ -43,33 +42,63 @@ function useMatchWebSocket(matchId: string) {
   const [gameState, setGameState] = useState<TicTacToeState | null>(null);
   const [wsError, setWsError] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
+  const [connectedPositions, setConnectedPositions] = useState<number[]>([]);
+  const [serverPosition, setServerPosition] = useState<number | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
 
   useEffect(() => {
-    const ws = new WebSocket(getWsUrl(`/api/match/${matchId}/ws`));
-    wsRef.current = ws;
-    ws.onopen = () => {
-      setConnected(true);
-      setWsError(null);
-    };
-    ws.onclose = () => setConnected(false);
-    ws.onerror = () => setWsError("Connection failed — check the match ID and try again.");
-    ws.onmessage = (event: MessageEvent<string>) => {
-      let message: ServerMessage;
-      try {
-        message = JSON.parse(event.data) as ServerMessage;
-      } catch {
-        return;
-      }
-      if (message.type === "state") {
-        setGameState(message.payload as TicTacToeState);
+    let cancelled = false;
+    let reconnectTimer: ReturnType<typeof setTimeout>;
+
+    function connect() {
+      const ws = new WebSocket(getWsUrl(`/api/match/${matchId}/ws`));
+      wsRef.current = ws;
+      ws.onopen = () => {
+        if (cancelled) return;
+        setConnected(true);
         setWsError(null);
-      } else if (message.type === "error") {
-        const payload = message.payload as { message: string };
-        setWsError(payload.message);
-      }
+      };
+      ws.onclose = () => {
+        if (cancelled) return;
+        setConnected(false);
+        reconnectTimer = setTimeout(connect, 2000);
+      };
+      ws.onerror = () => {
+        if (cancelled) return;
+        setWsError("Connection lost — reconnecting…");
+      };
+      ws.onmessage = (event: MessageEvent<string>) => {
+        if (cancelled) return;
+        let message: ServerMessage;
+        try {
+          message = JSON.parse(event.data) as ServerMessage;
+        } catch {
+          return;
+        }
+        if (message.connected_positions !== undefined) {
+          setConnectedPositions(message.connected_positions);
+        }
+        if (message.type === "state") {
+          setGameState(message.payload as TicTacToeState);
+          setWsError(null);
+          if (message.player_position != null) {
+            setServerPosition(message.player_position);
+          }
+        } else if (message.type === "connection") {
+          // connection_positions already handled above
+        } else if (message.type === "error") {
+          const payload = message.payload as { message: string };
+          setWsError(payload.message);
+        }
+      };
+    }
+
+    connect();
+    return () => {
+      cancelled = true;
+      clearTimeout(reconnectTimer);
+      wsRef.current?.close();
     };
-    return () => ws.close();
   }, [matchId]);
 
   const makeMove = useCallback(
@@ -81,7 +110,7 @@ function useMatchWebSocket(matchId: string) {
     [],
   );
 
-  return { gameState, wsError, connected, makeMove };
+  return { gameState, wsError, connected, connectedPositions, serverPosition, makeMove };
 }
 
 function statusText(
@@ -99,8 +128,9 @@ function statusText(
   return `${activeName}'s turn`;
 }
 
-export function TicTacToeMatch({ matchId, myPosition, positionNames, settings }: MatchComponentProps) {
-  const { gameState, wsError, connected, makeMove } = useMatchWebSocket(matchId);
+export function TicTacToeMatch({ matchId, myPosition: propPosition, positionNames, settings }: MatchComponentProps) {
+  const { gameState, wsError, connected, connectedPositions, serverPosition, makeMove } = useMatchWebSocket(matchId);
+  const myPosition = propPosition ?? serverPosition;
   const timePerMove = (settings.time_per_move as number | undefined) ?? 30;
 
   const [secondsLeft, setSecondsLeft] = useState(0);
@@ -120,7 +150,7 @@ export function TicTacToeMatch({ matchId, myPosition, positionNames, settings }:
   if (!connected && !gameState) {
     return (
       <div className="max-w-2xl mx-auto px-4 py-8">
-        <p className="text-gray-400 text-center">Connecting…</p>
+        <p className="text-center text-carved">Connecting…</p>
       </div>
     );
   }
@@ -134,15 +164,8 @@ export function TicTacToeMatch({ matchId, myPosition, positionNames, settings }:
   return (
     <div className="max-w-2xl mx-auto px-4 py-8">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-3xl font-bold text-orange-200">Tic Tac Toe</h1>
-        <span
-          className={`text-xs px-2 py-1 rounded-full font-medium ${
-            connected ? "bg-green-900 text-green-300" : "bg-gray-700 text-gray-400"
-          }`}
-        >
-          {connected ? "Connected" : "Connecting…"}
-        </span>
+      <div className="mb-6">
+        <h1 className="text-5xl font-display text-carved">Tic Tac Toe</h1>
       </div>
 
       {/* Player cards */}
@@ -154,6 +177,7 @@ export function TicTacToeMatch({ matchId, myPosition, positionNames, settings }:
             name={positionNames[position] ?? (position === 0 ? "X" : "O")}
             isActive={gameState?.status === "open" && currentPosition === position}
             isCurrentUser={myPosition === position}
+            connected={connectedPositions.includes(position)}
             secondsLeft={currentPosition === position ? secondsLeft : 0}
             maxSeconds={timePerMove}
           />
@@ -163,15 +187,7 @@ export function TicTacToeMatch({ matchId, myPosition, positionNames, settings }:
       {/* Status */}
       {gameState && (
         <div
-          className={`text-center text-xl font-semibold mb-6 ${
-            gameState.status === "finished"
-              ? gameState.winner === "draw"
-                ? "text-gray-300"
-                : "text-orange-300"
-              : isMyTurn
-                ? "text-green-400"
-                : "text-gray-400"
-          }`}
+          className={`text-center text-xl font-semibold mb-6 text-carved`}
         >
           {statusText(gameState, positionNames)}
           {isMyTurn && " — your move"}
@@ -190,19 +206,19 @@ export function TicTacToeMatch({ matchId, myPosition, positionNames, settings }:
               onClick={() => canClick && makeMove(index)}
               disabled={!canClick}
               className={[
-                "aspect-square flex items-center justify-center rounded-lg border text-4xl font-bold transition-colors select-none",
+                "aspect-square flex items-center justify-center border border-[#585858] text-4xl font-bold transition-colors select-none",
                 isWinCell
-                  ? "bg-orange-900/50 border-orange-500"
-                  : "bg-gray-800 border-gray-700",
-                canClick ? "hover:bg-gray-700 hover:border-gray-500 cursor-pointer" : "cursor-default",
+                  ? "bg-purple-800 border-purple-500"
+                  : "metal-panel",
+                canClick ? "hover:brightness-125 cursor-pointer" : "cursor-default",
               ].join(" ")}
             >
               <span
                 className={
                   cell === "x"
-                    ? "text-orange-400"
+                    ? "text-purple-400"
                     : cell === "o"
-                      ? "text-blue-400"
+                      ? "text-gold-400"
                       : ""
                 }
               >
@@ -215,7 +231,7 @@ export function TicTacToeMatch({ matchId, myPosition, positionNames, settings }:
 
       {/* Error */}
       {wsError && (
-        <div className="bg-red-900/40 border border-red-700 rounded-md px-4 py-3 text-red-300 text-sm">
+        <div className="mb-4 bg-red-900 border border-red-700 px-4 py-3 text-red-200 text-sm">
           {wsError}
         </div>
       )}

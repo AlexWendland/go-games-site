@@ -207,9 +207,15 @@ func (l *Lobby) handleConnected(userId domain.PlayerId) {
 }
 
 func (l *Lobby) handleDisconnected(userId domain.PlayerId) {
+	if _, tracked := l.connectedPlayers[userId]; !tracked {
+		return
+	}
 	l.connectedPlayers[userId]--
 	if l.connectedPlayers[userId] <= 0 {
 		delete(l.connectedPlayers, userId)
+		if position, inGame := l.getPlayerPosition(userId); inGame {
+			delete(l.positionToPlayer, position)
+		}
 	}
 	l.broadcastLobbyState()
 	l.messageCount++

@@ -3,21 +3,22 @@
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
 @theme {
-  --font-sans: "Comic Neue", sans-serif;
+  --font-sans: "Special Elite", serif;
+  --font-display: "Sedgwick Ave Display", cursive;
 
-  /* Primary colors */
-  --color-orange-050: #ffe8d9;
-  --color-orange-100: #ffd0b5;
-  --color-orange-200: #ffb088;
-  --color-orange-300: #ff9466;
-  --color-orange-400: #f9703e;
-  --color-orange-500: #f35627;
-  --color-orange-600: #de3a11;
-  --color-orange-700: #c52707;
-  --color-orange-800: #ad1d07;
-  --color-orange-900: #841003;
+  /* Primary accent — deep purple */
+  --color-purple-050: #f5f0ff;
+  --color-purple-100: #ede4ff;
+  --color-purple-200: #ddd6fe;
+  --color-purple-300: #c4b5fd;
+  --color-purple-400: #a78bfa;
+  --color-purple-500: #8b5cf6;
+  --color-purple-600: #7c3aed;
+  --color-purple-700: #6d28d9;
+  --color-purple-800: #4c1d95;
+  --color-purple-900: #2e1065;
 
-  --color-brand: #ad1d07;
+  --color-brand: #6d28d9;
 
   /* Neutral colors */
   --color-gray-050: #f5f7fa;
@@ -32,16 +33,17 @@
   --color-gray-900: #1f2933;
 
   /* Supporting colors */
-  --color-blue-050: #e0e8f9;
-  --color-blue-100: #bed0f7;
-  --color-blue-200: #98aeeb;
-  --color-blue-300: #7b93db;
-  --color-blue-400: #647acb;
-  --color-blue-500: #4c63b6;
-  --color-blue-600: #4055a8;
-  --color-blue-700: #35469c;
-  --color-blue-800: #2d3a8c;
-  --color-blue-900: #19216c;
+  /* Secondary accent — dark gold/amber */
+  --color-gold-050: #fef9e7;
+  --color-gold-100: #fdf0bb;
+  --color-gold-200: #f5d55a;
+  --color-gold-300: #c99500;
+  --color-gold-400: #a07600;
+  --color-gold-500: #7e5c00;
+  --color-gold-600: #614700;
+  --color-gold-700: #473300;
+  --color-gold-800: #2f2100;
+  --color-gold-900: #1c1300;
 
   --color-red-050: #ffeeee;
   --color-red-100: #facdcd;
@@ -56,14 +58,14 @@
 
   --color-yellow-050: #fffaeb;
   --color-yellow-100: #fcefc7;
-  --color-yellow-200: #f8e3a3;
-  --color-yellow-300: #f9da8b;
-  --color-yellow-400: #f7d070;
-  --color-yellow-500: #e9b949;
-  --color-yellow-600: #c99a2e;
-  --color-yellow-700: #a27c1a;
-  --color-yellow-800: #7c5e10;
-  --color-yellow-900: #513c06;
+  --color-yellow-200: #f0d060;
+  --color-yellow-300: #e8c230;
+  --color-yellow-400: #c9a200;
+  --color-yellow-500: #a67f00;
+  --color-yellow-600: #7d5f00;
+  --color-yellow-700: #5c4500;
+  --color-yellow-800: #3d2e00;
+  --color-yellow-900: #231a00;
 
   --color-green-050: #e3f9e5;
   --color-green-100: #c1eac5;
@@ -94,6 +96,80 @@
   }
 }
 
+/* Metal plate bolted to the concrete wall */
+.metal-panel {
+  background: linear-gradient(
+    160deg,
+    #464646 0%,
+    #2e2e2e 35%,
+    #383838 55%,
+    #2e2e2e 75%,
+    #464646 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.35),
+    4px 4px 0 rgba(0, 0, 0, 0.5);
+}
+
+/* Text engraved/carved into the concrete surface — dark shadow above + bright highlight below */
+.text-carved {
+  color: rgba(0, 0, 0, 0.62);
+  text-shadow:
+    0 -1px 2px rgba(0, 0, 0, 0.45),
+    0 2px 5px rgba(255, 255, 255, 0.75);
+}
+
 body {
   font-family: var(--font-sans);
+  background-color: #5a5a5a;
+  background-image: url("/background_wall.jpg");
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+}
+
+/* Devil's Plan lozenge plate button */
+.plate-button {
+  cursor: pointer;
+  display: inline-block;
+}
+
+.plate-border-a,
+.plate-border-b {
+  transition: opacity 1.2s ease;
+}
+
+.plate-border-a {
+  opacity: 1;
+}
+.plate-border-b {
+  opacity: 0;
+}
+
+.plate-button:hover .plate-border-a {
+  opacity: 0;
+}
+.plate-button:hover .plate-border-b {
+  opacity: 1;
+}
+
+@keyframes plate-press {
+  0% {
+    transform: scale(1);
+  }
+  25% {
+    transform: scale(0.96);
+  }
+  75% {
+    transform: scale(0.96);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.plate-button-clicked {
+  animation: plate-press 0.3s ease-in-out forwards;
 }

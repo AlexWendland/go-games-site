@@ -863,4 +863,36 @@ func TestHandleDisconnected(t *testing.T) {
 			t.Errorf("connectedPlayers[Player1] = %d, want 1", l.connectedPlayers[Player1])
 		}
 	})
+
+	t.Run("auto-removes player from position on full disconnect", func(t *testing.T) {
+		l := makeLobbyLobby([]domain.PlayerPosition{
+			{Position: 0, Player: Player1},
+			{Position: 1, Player: Player2},
+		}, 2)
+		l.connectedPlayers[Player1] = 1
+		ch, _ := l.AddSubscriber(Player2)
+
+		l.handleDisconnected(Player1)
+		<-ch
+
+		if _, ok := l.positionToPlayer[0]; ok {
+			t.Error("Player1 still holds position 0 after full disconnect")
+		}
+		if l.positionToPlayer[1] != Player2 {
+			t.Error("Player2 was incorrectly removed from position 1")
+		}
+	})
+
+	t.Run("does not remove position when player still has connections", func(t *testing.T) {
+		l := makeLobbyLobby([]domain.PlayerPosition{{Position: 0, Player: Player1}}, 2)
+		l.connectedPlayers[Player1] = 2
+		ch, _ := l.AddSubscriber(Player1)
+
+		l.handleDisconnected(Player1)
+		<-ch
+
+		if l.positionToPlayer[0] != Player1 {
+			t.Error("Player1 was removed from position despite still having connections")
+		}
+	})
 }

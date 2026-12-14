@@ -3,7 +3,7 @@ import { NavBar } from "./NavBar";
 
 export default function Layout() {
   return (
-    <div className="min-h-screen bg-gray-900 text-white">
+    <div className="min-h-screen text-white">
       <NavBar />
       {/* pt-20 clears the fixed navbar */}
       <div className="relative flex flex-col pt-20">

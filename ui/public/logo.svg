@@ -1,38 +1,10 @@
-<?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<!-- Created with Inkscape (http://www.inkscape.org/) -->
-
-<svg
-   width="52.916668mm"
-   height="52.916664mm"
-   viewBox="0 0 52.916668 52.916664"
-   version="1.1"
-   id="svg1"
-   xmlns="http://www.w3.org/2000/svg"
-   xmlns:svg="http://www.w3.org/2000/svg">
-  <defs
-     id="defs1" />
-  <g
-     id="layer1"
-     transform="translate(-30.072841,-56.220516)">
-    <text
-       xml:space="preserve"
-       style="font-size:50.8px;font-family:'ComicShannsMono Nerd Font';-inkscape-font-specification:'ComicShannsMono Nerd Font';fill:#aa4400;stroke-width:0.264583"
-       x="29.31004"
-       y="105.25778"
-       id="text1"><tspan
-         id="tspan1"
-         style="stroke-width:0.264583"
-         x="29.31004"
-         y="105.25778">A</tspan></text>
-    <text
-       xml:space="preserve"
-       style="font-size:50.8px;font-family:'ComicShannsMono Nerd Font';-inkscape-font-specification:'ComicShannsMono Nerd Font';fill:#aa4400;stroke-width:0.264583"
-       x="53.719482"
-       y="92.158333"
-       id="text2"><tspan
-         id="tspan2"
-         style="stroke-width:0.264583"
-         x="53.719482"
-         y="92.158333">G</tspan></text>
-  </g>
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
+  <line x1="12" y1="3" x2="12" y2="29" stroke="#8a8a8a" stroke-width="2"/>
+  <line x1="20" y1="3" x2="20" y2="29" stroke="#8a8a8a" stroke-width="2"/>
+  <line x1="3" y1="12" x2="29" y2="12" stroke="#8a8a8a" stroke-width="2"/>
+  <line x1="3" y1="20" x2="29" y2="20" stroke="#8a8a8a" stroke-width="2"/>
+  <line x1="22.5" y1="5.5" x2="26.5" y2="9.5" stroke="#ea580c" stroke-width="1.5" stroke-linecap="square"/>
+  <line x1="26.5" y1="5.5" x2="22.5" y2="9.5" stroke="#ea580c" stroke-width="1.5" stroke-linecap="square"/>
+  <circle cx="7.5" cy="24.5" r="1.8" fill="none" stroke="#60a5fa" stroke-width="1.5"/>
 </svg>

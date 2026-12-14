@@ -1,8 +1,11 @@
+import { PlugConnected, PlugDisconnected } from "../icons";
+
 type PlayerCardProps = {
   label: string;
   name: string;
   isActive: boolean;
   isCurrentUser: boolean;
+  connected: boolean;
   secondsLeft: number;
   maxSeconds: number;
 };
@@ -12,6 +15,7 @@ export function PlayerCard({
   name,
   isActive,
   isCurrentUser,
+  connected,
   secondsLeft,
   maxSeconds,
 }: PlayerCardProps) {
@@ -21,16 +25,30 @@ export function PlayerCard({
 
   return (
     <div
-      className={`flex-1 rounded-lg border px-4 py-3 transition-colors ${
+      className={`flex-1 border border-[#585858] px-4 py-3 transition-colors ${
         isActive
-          ? "bg-orange-900/30 border-orange-600"
-          : "bg-gray-800 border-gray-700"
-      } ${isCurrentUser ? "ring-1 ring-orange-400" : ""}`}
+          ? "bg-purple-900 border-purple-600"
+          : "metal-panel"
+      } ${isCurrentUser ? "border-purple-400" : ""}`}
     >
       <div className="flex items-center gap-2 mb-1">
-        <span className="text-2xl font-bold text-orange-300">{label}</span>
-        <span className="text-sm font-semibold text-gray-100 truncate">{name}</span>
-        {isCurrentUser && <span className="text-xs text-gray-500 ml-auto">(you)</span>}
+        <span className="text-3xl font-display text-purple-300">{label}</span>
+        <span className={`text-sm truncate ${isCurrentUser ? "font-bold text-purple-200" : "font-semibold text-gray-100"}`}>
+          {name}
+        </span>
+        {connected ? (
+          <PlugConnected
+            size={20}
+            className="ml-auto shrink-0 text-green-400"
+            aria-label="Connected"
+          />
+        ) : (
+          <PlugDisconnected
+            size={20}
+            className="ml-auto shrink-0 text-red-400"
+            aria-label="Disconnected"
+          />
+        )}
       </div>
       {isActive && maxSeconds > 0 && (
         <div className="mt-2">
@@ -38,9 +56,9 @@ export function PlayerCard({
             <span>Time remaining</span>
             <span>{secondsLeft}s</span>
           </div>
-          <div className="h-1.5 bg-gray-700 rounded-full overflow-hidden">
+          <div className="h-1.5 bg-gray-700 overflow-hidden">
             <div
-              className={`h-full rounded-full transition-all duration-1000 ${timerColor}`}
+              className={`h-full transition-all duration-1000 ${timerColor}`}
               style={{ width: `${timerPercent}%` }}
             />
           </div>

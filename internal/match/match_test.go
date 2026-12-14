@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/AlexWendland/go-games-site/internal/domain"
 )
@@ -133,9 +134,10 @@ func makeMatch(game Game, db MatchDbService) *Match {
 			0: Player1,
 			1: Player2,
 		},
-		game:       game,
-		dbService:  db,
-		eventCount: 3,
+		connectedPlayers: make(map[domain.PlayerId]int),
+		game:             game,
+		dbService:        db,
+		eventCount:       3,
 	}
 }
 
@@ -235,7 +237,7 @@ func TestAddSubscriber(t *testing.T) {
 		}
 	})
 
-	t.Run("queues an InitAction on the input channel", func(t *testing.T) {
+	t.Run("queues InitAction then ConnectedAction on the input channel", func(t *testing.T) {
 		inputChannel := make(chan MatchAction, ChannelSize)
 		m := &Match{
 			subscribers:  make(map[int]Subscriber),
@@ -247,13 +249,21 @@ func TestAddSubscriber(t *testing.T) {
 		select {
 		case action := <-inputChannel:
 			if action.ActionType != InitAction {
-				t.Errorf("action type = %d, want InitAction (%d)", action.ActionType, InitAction)
+				t.Errorf("first action type = %d, want InitAction (%d)", action.ActionType, InitAction)
+			}
+		default:
+			t.Error("no init action queued on inputChannel")
+		}
+		select {
+		case action := <-inputChannel:
+			if action.ActionType != ConnectedAction {
+				t.Errorf("second action type = %d, want ConnectedAction (%d)", action.ActionType, ConnectedAction)
 			}
 			if action.UserId != Player1 {
 				t.Errorf("userId = %v, want %v", action.UserId, Player1)
 			}
-		default:
-			t.Error("no init action queued on inputChannel")
+		case <-time.After(100 * time.Millisecond):
+			t.Error("no connected action queued on inputChannel within timeout")
 		}
 	})
 }
@@ -300,7 +310,7 @@ func Test_handleInit(t *testing.T) {
 
 func TestRemoveSubscriber(t *testing.T) {
 	t.Run("removes subscriber and closes channel", func(t *testing.T) {
-		m := &Match{subscribers: make(map[int]Subscriber)}
+		m := &Match{subscribers: make(map[int]Subscriber), inputChannel: make(chan MatchAction, ChannelSize)}
 		ch, id := m.AddSubscriber(Player1)
 		m.RemoveSubscriber(id)
 
@@ -312,16 +322,40 @@ func TestRemoveSubscriber(t *testing.T) {
 		}
 	})
 
+	t.Run("queues a DisconnectedAction on remove", func(t *testing.T) {
+		inputChannel := make(chan MatchAction, ChannelSize)
+		m := &Match{subscribers: make(map[int]Subscriber), inputChannel: inputChannel}
+		_, id := m.AddSubscriber(Player1)
+		// drain init and connected actions
+		<-inputChannel
+		<-inputChannel
+
+		m.RemoveSubscriber(id)
+
+		select {
+		case action := <-inputChannel:
+			if action.ActionType != DisconnectedAction {
+				t.Errorf("action type = %d, want DisconnectedAction (%d)", action.ActionType, DisconnectedAction)
+			}
+			if action.UserId != Player1 {
+				t.Errorf("userId = %v, want %v", action.UserId, Player1)
+			}
+		case <-time.After(100 * time.Millisecond):
+			t.Error("no disconnected action queued on inputChannel within timeout")
+		}
+	})
+
 	t.Run("removing non-existent id is a no-op", func(t *testing.T) {
-		m := &Match{subscribers: make(map[int]Subscriber)}
+		m := &Match{subscribers: make(map[int]Subscriber), inputChannel: make(chan MatchAction, ChannelSize)}
 		m.RemoveSubscriber(999)
 	})
 
 	t.Run("does not cancel match when last subscriber leaves", func(t *testing.T) {
 		cancelled := false
 		m := &Match{
-			subscribers: make(map[int]Subscriber),
-			cancel:      func() { cancelled = true },
+			subscribers:  make(map[int]Subscriber),
+			inputChannel: make(chan MatchAction, ChannelSize),
+			cancel:       func() { cancelled = true },
 		}
 		_, id := m.AddSubscriber(Player1)
 		m.RemoveSubscriber(id)
@@ -590,4 +624,118 @@ func Test_handleTimedEvent(t *testing.T) {
 			t.Error("expected match to be cancelled after game finishes")
 		}
 	})
+}
+
+func TestHandleConnected(t *testing.T) {
+	t.Run("increments connected count and broadcasts connection update", func(t *testing.T) {
+		_, game := makeCountingGameStub(0, domain.OpenGameStatus)
+		m := makeMatch(game, MatchDbServiceStub{})
+		ch, _ := m.AddSubscriber(Player1)
+
+		m.handleConnected(Player1)
+
+		if m.connectedPlayers[Player1] != 1 {
+			t.Errorf("connectedPlayers[Player1] = %d, want 1", m.connectedPlayers[Player1])
+		}
+		select {
+		case msg := <-ch:
+			var update GameUpdate
+			if err := json.Unmarshal(msg, &update); err != nil {
+				t.Fatalf("unmarshal GameUpdate: %v", err)
+			}
+			if update.MessageType != domain.ConnectionUpdateType {
+				t.Errorf("type = %q, want %q", update.MessageType, domain.ConnectionUpdateType)
+			}
+			if len(update.ConnectedPositions) != 1 || update.ConnectedPositions[0] != 0 {
+				t.Errorf("connected positions = %v, want [0]", update.ConnectedPositions)
+			}
+		default:
+			t.Error("no connection update sent after handleConnected")
+		}
+	})
+}
+
+func TestHandleDisconnected(t *testing.T) {
+	t.Run("decrements and removes count on full disconnect, broadcasts update", func(t *testing.T) {
+		_, game := makeCountingGameStub(0, domain.OpenGameStatus)
+		m := makeMatch(game, MatchDbServiceStub{})
+		m.connectedPlayers[Player1] = 1
+		ch, _ := m.AddSubscriber(Player2)
+
+		m.handleDisconnected(Player1)
+
+		if _, ok := m.connectedPlayers[Player1]; ok {
+			t.Error("Player1 still in connectedPlayers after full disconnect")
+		}
+		select {
+		case msg := <-ch:
+			var update GameUpdate
+			if err := json.Unmarshal(msg, &update); err != nil {
+				t.Fatalf("unmarshal GameUpdate: %v", err)
+			}
+			if update.MessageType != domain.ConnectionUpdateType {
+				t.Errorf("type = %q, want %q", update.MessageType, domain.ConnectionUpdateType)
+			}
+			if len(update.ConnectedPositions) != 0 {
+				t.Errorf("connected positions = %v, want []", update.ConnectedPositions)
+			}
+		default:
+			t.Error("no connection update sent after handleDisconnected")
+		}
+	})
+
+	t.Run("does not remove entry when count stays above zero", func(t *testing.T) {
+		_, game := makeCountingGameStub(0, domain.OpenGameStatus)
+		m := makeMatch(game, MatchDbServiceStub{})
+		m.connectedPlayers[Player1] = 2
+		ch, _ := m.AddSubscriber(Player1)
+
+		m.handleDisconnected(Player1)
+		<-ch
+
+		if m.connectedPlayers[Player1] != 1 {
+			t.Errorf("connectedPlayers[Player1] = %d, want 1", m.connectedPlayers[Player1])
+		}
+	})
+}
+
+func Test_handleInit_playerPosition(t *testing.T) {
+	tests := []struct {
+		name          string
+		userId        domain.PlayerId
+		wantPlayerPos *int
+	}{
+		{"player in game gets their position", Player1, func() *int { p := 0; return &p }()},
+		{"spectator gets nil position", domain.PlayerId{UserId: "spectator"}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, game := makeCountingGameStub(0, domain.OpenGameStatus)
+			m := makeMatch(game, MatchDbServiceStub{})
+			ch, _ := m.AddSubscriber(tt.userId)
+
+			m.handleInit(tt.userId)
+
+			select {
+			case msg := <-ch:
+				var update GameUpdate
+				if err := json.Unmarshal(msg, &update); err != nil {
+					t.Fatalf("unmarshal GameUpdate: %v", err)
+				}
+				if tt.wantPlayerPos == nil {
+					if update.PlayerPosition != nil {
+						t.Errorf("player_position = %v, want nil", *update.PlayerPosition)
+					}
+				} else {
+					if update.PlayerPosition == nil {
+						t.Error("player_position is nil, want non-nil")
+					} else if *update.PlayerPosition != *tt.wantPlayerPos {
+						t.Errorf("player_position = %d, want %d", *update.PlayerPosition, *tt.wantPlayerPos)
+					}
+				}
+			default:
+				t.Error("no init message sent")
+			}
+		})
+	}
 }
