@@ -1,3 +1,4 @@
+import { useState, useEffect } from "react";
 import { useParams, useLocation } from "react-router-dom";
 import { getGame } from "../games";
 
@@ -10,7 +11,30 @@ type MatchLocationState = {
 export default function Match() {
   const { gameType, id: matchId } = useParams<{ gameType: string; id: string }>();
   const location = useLocation();
-  const state = (location.state ?? {}) as MatchLocationState;
+  const navigationState = (location.state ?? {}) as MatchLocationState;
+
+  // Restore from sessionStorage on mount if navigation state is missing (e.g. page refresh).
+  const [storedState] = useState<MatchLocationState>(() => {
+    if (navigationState.myPosition !== undefined || !matchId) return {};
+    try {
+      const saved = sessionStorage.getItem(`match:${matchId}`);
+      return saved ? (JSON.parse(saved) as MatchLocationState) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  // Persist navigation state to sessionStorage so a refresh can recover it.
+  useEffect(() => {
+    if (!matchId || navigationState.myPosition === undefined) return;
+    try {
+      sessionStorage.setItem(`match:${matchId}`, JSON.stringify(navigationState));
+    } catch {}
+  }, [matchId, navigationState]);
+
+  const myPosition = navigationState.myPosition ?? storedState.myPosition ?? null;
+  const positionNames = navigationState.positionNames ?? storedState.positionNames ?? {};
+  const settings = navigationState.settings ?? storedState.settings ?? {};
 
   const game = getGame(gameType ?? "");
 
@@ -33,9 +57,9 @@ export default function Match() {
   return (
     <game.MatchComponent
       matchId={matchId ?? ""}
-      myPosition={state.myPosition ?? null}
-      positionNames={state.positionNames ?? {}}
-      settings={state.settings ?? {}}
+      myPosition={myPosition}
+      positionNames={positionNames}
+      settings={settings}
     />
   );
 }

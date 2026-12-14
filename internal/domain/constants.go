@@ -16,6 +16,7 @@ const (
 	SettingsUpdateType    = "settings"
 	ErrorUpdateType       = "error"
 	GameStartedUpdateType = "game_started"
+	ConnectionUpdateType  = "connection"
 
 	// Game status
 	LobbyGameStatus    = "lobby"

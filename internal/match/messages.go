@@ -10,6 +10,8 @@ const (
 	MoveAction = iota
 	TimedEventAction
 	InitAction
+	ConnectedAction
+	DisconnectedAction
 )
 
 type MatchAction struct {
@@ -23,7 +25,9 @@ type ErrorPayload struct {
 }
 
 type GameUpdate struct {
-	MessageType    string          `json:"type"`
-	SequenceNumber int             `json:"sequence_number"`
-	Payload        json.RawMessage `json:"payload"`
+	MessageType        string          `json:"type"`
+	SequenceNumber     int             `json:"sequence_number"`
+	Payload            json.RawMessage `json:"payload"`
+	ConnectedPositions []int           `json:"connected_positions,omitempty"`
+	PlayerPosition     *int            `json:"player_position,omitempty"`
 }
