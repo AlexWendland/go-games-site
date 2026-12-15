@@ -19,17 +19,19 @@ import (
 
 // Manager holds the live lobby and match registries for the application.
 type Manager struct {
-	ctx     context.Context
-	lobbies map[string]*lobby.Lobby
-	matches map[string]*match.Match
-	mu      sync.RWMutex
+	ctx       context.Context
+	gameStart GameStartService
+	lobbies   map[string]*lobby.Lobby
+	matches   map[string]*match.Match
+	mu        sync.RWMutex
 }
 
-func NewManager(ctx context.Context) *Manager {
+func NewManager(ctx context.Context, gameStart GameStartService) *Manager {
 	return &Manager{
-		ctx:     ctx,
-		lobbies: make(map[string]*lobby.Lobby),
-		matches: make(map[string]*match.Match),
+		ctx:       ctx,
+		gameStart: gameStart,
+		lobbies:   make(map[string]*lobby.Lobby),
+		matches:   make(map[string]*match.Match),
 	}
 }
 
@@ -43,7 +45,7 @@ func (m *Manager) CreateLobby(gameType string, hostId domain.PlayerId) (string, 
 
 	lobbyId := uuid.New().String()
 	settings := factory.NewSettings()
-	onStart := m.buildOnStartFunc(factory)
+	onStart := m.buildOnStartFunc(factory, gameType, hostId)
 
 	l := lobby.CreateLobby(lobbyId, hostId, settings, onStart)
 	m.mu.Lock()
@@ -72,7 +74,7 @@ func (m *Manager) GetMatch(id string) (*match.Match, bool) {
 	return match, ok
 }
 
-func (m *Manager) buildOnStartFunc(factory game.Factory) lobby.OnStartFunc {
+func (m *Manager) buildOnStartFunc(factory game.Factory, gameType string, hostId domain.PlayerId) lobby.OnStartFunc {
 	return func(positions map[domain.PlayerPositionNumber]domain.PlayerId, settings json.RawMessage) (string, error) {
 		gameInstance, err := factory.NewGame(settings)
 		if err != nil {
@@ -80,9 +82,12 @@ func (m *Manager) buildOnStartFunc(factory game.Factory) lobby.OnStartFunc {
 		}
 
 		matchId := uuid.New().String()
-		// TODO: replace noOpMatchDb with a real implementation once the SQL
-		// queries for SaveGameAction and GetCurrentEventCount are written.
-		matchInstance, err := match.CreateMatch(m.ctx, gameInstance, matchId, positions, noOpMatchDb{})
+		dbService, err := m.gameStart.StartGame(m.ctx, matchId, gameType, hostId, positions, settings)
+		if err != nil {
+			return "", fmt.Errorf("persisting game start: %w", err)
+		}
+
+		matchInstance, err := match.CreateMatch(m.ctx, gameInstance, matchId, positions, dbService)
 		if err != nil {
 			return "", fmt.Errorf("creating match: %w", err)
 		}
@@ -98,15 +103,4 @@ func (m *Manager) buildOnStartFunc(factory game.Factory) lobby.OnStartFunc {
 		})
 		return matchId, nil
 	}
-}
-
-// noOpMatchDb satisfies match.MatchDbService while persistence is not yet wired up.
-type noOpMatchDb struct{}
-
-func (noOpMatchDb) SaveGameAction(_ context.Context, _ string, _ match.GameActionRecord) error {
-	return nil
-}
-
-func (noOpMatchDb) GetCurrentEventCount(_ context.Context, _ string) (int, error) {
-	return 0, nil
 }

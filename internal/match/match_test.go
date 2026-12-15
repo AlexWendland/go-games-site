@@ -66,20 +66,20 @@ func (g GameStub) SetGameState(gameState json.RawMessage) {
 }
 
 type MatchDbServiceStub struct {
-	saveGameAction       func(ctx context.Context, gameId string, record GameActionRecord) error
-	getCurrentEventCount func(ctx context.Context, gameId string) (int, error)
+	saveGameAction       func(ctx context.Context, record GameActionRecord) error
+	getCurrentEventCount func(ctx context.Context) (int, error)
 }
 
-func (s MatchDbServiceStub) SaveGameAction(ctx context.Context, gameId string, record GameActionRecord) error {
+func (s MatchDbServiceStub) SaveGameAction(ctx context.Context, record GameActionRecord) error {
 	if s.saveGameAction != nil {
-		return s.saveGameAction(ctx, gameId, record)
+		return s.saveGameAction(ctx, record)
 	}
 	return nil
 }
 
-func (s MatchDbServiceStub) GetCurrentEventCount(ctx context.Context, gameId string) (int, error) {
+func (s MatchDbServiceStub) GetCurrentEventCount(ctx context.Context) (int, error) {
 	if s.getCurrentEventCount != nil {
-		return s.getCurrentEventCount(ctx, gameId)
+		return s.getCurrentEventCount(ctx)
 	}
 	return 0, nil
 }
@@ -89,7 +89,7 @@ func (s MatchDbServiceStub) GetCurrentEventCount(ctx context.Context, gameId str
 // makePassthroughDb builds a MatchDbServiceStub that returns saveErr from SaveGameAction.
 func makePassthroughDb(saveErr error) MatchDbServiceStub {
 	return MatchDbServiceStub{
-		saveGameAction: func(_ context.Context, _ string, _ GameActionRecord) error {
+		saveGameAction: func(_ context.Context, _ GameActionRecord) error {
 			return saveErr
 		},
 	}
@@ -196,7 +196,7 @@ func TestCreateMatch(t *testing.T) {
 
 	t.Run("GetCurrentEventCount error returns ErrDatabase", func(t *testing.T) {
 		db := MatchDbServiceStub{
-			getCurrentEventCount: func(_ context.Context, _ string) (int, error) {
+			getCurrentEventCount: func(_ context.Context) (int, error) {
 				return 0, domain.ErrDatabase
 			},
 		}
@@ -208,7 +208,7 @@ func TestCreateMatch(t *testing.T) {
 
 	t.Run("seeds eventCount from DB", func(t *testing.T) {
 		db := MatchDbServiceStub{
-			getCurrentEventCount: func(_ context.Context, _ string) (int, error) { return 7, nil },
+			getCurrentEventCount: func(_ context.Context) (int, error) { return 7, nil },
 		}
 		m, err := CreateMatch(context.Background(), GameStub{}, "game1", positions, db)
 		if err != nil {
@@ -434,7 +434,7 @@ func Test_handleMoveAction(t *testing.T) {
 		_, game := makeCountingGameStub(0, domain.FinishedGameStatus)
 		var capturedStatus string
 		db := MatchDbServiceStub{
-			saveGameAction: func(_ context.Context, _ string, record GameActionRecord) error {
+			saveGameAction: func(_ context.Context, record GameActionRecord) error {
 				capturedStatus = record.GameStatus
 				return nil
 			},

@@ -64,13 +64,27 @@ Custom scales are defined in `main.css`. Key roles:
 
 ## Before saying a task is done
 
-Run `git stash` to stash your changes, then `git stash pop` to restore them and run the pre-commit hooks:
+1. Run the pre-commit hooks on your changed files:
 
-```
-pre-commit run --files $(git diff --name-only)
-```
+   ```
+   pre-commit run --files $(git diff --name-only)
+   ```
 
-Fix any failures before reporting the task complete.
+   Fix any failures before continuing.
+
+2. For any significant Go implementation work, spawn a code review subagent:
+
+   ```
+   Agent(subagent_type: "go-code-reviewer", ...)
+   ```
+
+3. For any significant TypeScript/React work, spawn a UI review subagent:
+
+   ```
+   Agent(subagent_type: "ui-reviewer", ...)
+   ```
+
+   Wait for the results of whichever reviewers you spawned. Address any important findings before reporting the task complete.
 
 ## Before opening a PR
 

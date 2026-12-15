@@ -12,9 +12,21 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/AlexWendland/go-games-site/internal/config"
+	"github.com/AlexWendland/go-games-site/internal/db"
+	"github.com/AlexWendland/go-games-site/internal/db/migrations"
 	"github.com/AlexWendland/go-games-site/internal/domain"
 	"github.com/AlexWendland/go-games-site/internal/gamemanager"
 )
+
+func openTestDB(t *testing.T) *db.DB {
+	t.Helper()
+	d, err := db.Open(":memory:", migrations.FS)
+	if err != nil {
+		t.Fatalf("open test DB: %v", err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	return d
+}
 
 type testWsMessage struct {
 	Type           string          `json:"type"`
@@ -64,7 +76,7 @@ func TestIntegration_lobbyToMatch(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	manager := gamemanager.NewManager(ctx)
+	manager := gamemanager.NewManager(ctx, gamemanager.NoOpGameStart())
 	server := httptest.NewServer(ApiHandler(&config.Config{}, makeTestAuth(), UserServiceStub{}, manager))
 	defer server.Close()
 
@@ -145,4 +157,94 @@ func TestIntegration_lobbyToMatch(t *testing.T) {
 		t.Fatalf("write move: %v", err)
 	}
 	assertWsMessageType(t, matchConn, domain.StateUpdateType)
+}
+
+// TestIntegration_lobbyToMatch_persists repeats the lobby→match→move flow
+// against a real in-memory SQLite database to verify game events are saved.
+func TestIntegration_lobbyToMatch_persists(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	database := openTestDB(t)
+	for _, userID := range []string{"player1", "player2"} {
+		if _, err := database.CreateUser(ctx, db.CreateUserParams{
+			UserID:      userID,
+			DisplayName: userID,
+			CreatedAt:   time.Now(),
+			IsActive:    true,
+		}); err != nil {
+			t.Fatalf("create user %q: %v", userID, err)
+		}
+	}
+
+	manager := gamemanager.NewManager(ctx, gamemanager.NewSQLCGameStart(database))
+	server := httptest.NewServer(ApiHandler(&config.Config{}, makeTestAuth(), UserServiceStub{}, manager))
+	defer server.Close()
+
+	// Create lobby, both players join, start game — same flow as the other test.
+	req, _ := http.NewRequest(http.MethodPost, server.URL+"/lobby", strings.NewReader(`{"game_type":"tictactoe"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(&http.Cookie{Name: domain.UserIDCookieName, Value: "player1"})
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST /lobby: %v", err)
+	}
+	var createResp CreateLobbyResponse
+	if err := json.NewDecoder(resp.Body).Decode(&createResp); err != nil {
+		t.Fatalf("decode create lobby response: %v", err)
+	}
+	lobbyPath := "/lobby/" + createResp.LobbyId + "/ws"
+
+	conn1 := dialWS(t, server, lobbyPath, "player1")
+	defer func() { _ = conn1.Close() }()
+	assertWsMessageType(t, conn1, domain.LobbyUpdateType)
+	if err := conn1.WriteMessage(websocket.TextMessage, []byte(`{"action":"join","data":{"position":0}}`)); err != nil {
+		t.Fatalf("write join: %v", err)
+	}
+	assertWsMessageType(t, conn1, domain.LobbyUpdateType)
+
+	conn2 := dialWS(t, server, lobbyPath, "player2")
+	defer func() { _ = conn2.Close() }()
+	assertWsMessageType(t, conn1, domain.LobbyUpdateType)
+	assertWsMessageType(t, conn2, domain.LobbyUpdateType)
+	if err := conn2.WriteMessage(websocket.TextMessage, []byte(`{"action":"join","data":{"position":1}}`)); err != nil {
+		t.Fatalf("write join: %v", err)
+	}
+	assertWsMessageType(t, conn1, domain.LobbyUpdateType)
+	assertWsMessageType(t, conn2, domain.LobbyUpdateType)
+
+	if err := conn1.WriteMessage(websocket.TextMessage, []byte(`{"action":"start"}`)); err != nil {
+		t.Fatalf("write start: %v", err)
+	}
+	startMsg := assertWsMessageType(t, conn1, domain.GameStartedUpdateType)
+	assertWsMessageType(t, conn2, domain.GameStartedUpdateType)
+
+	var startPayload struct {
+		MatchId string `json:"match_id"`
+	}
+	if err := json.Unmarshal(startMsg.Payload, &startPayload); err != nil {
+		t.Fatalf("unmarshal game_started payload: %v", err)
+	}
+
+	matchConn := dialWS(t, server, "/match/"+startPayload.MatchId+"/ws", "player1")
+	defer func() { _ = matchConn.Close() }()
+	if err := matchConn.WriteMessage(websocket.TextMessage, []byte(`{"position":4}`)); err != nil {
+		t.Fatalf("write move: %v", err)
+	}
+	// assertWsMessageType blocks until the state-update broadcast is received,
+	// which the match only sends after SaveGameAction returns — so the DB write
+	// is complete before we query.
+	assertWsMessageType(t, matchConn, domain.StateUpdateType)
+
+	game, err := database.GetGameByGameID(ctx, startPayload.MatchId)
+	if err != nil {
+		t.Fatalf("GetGameByGameID: %v", err)
+	}
+	events, err := database.GetGameEventsByGameRowID(ctx, game.ID)
+	if err != nil {
+		t.Fatalf("GetGameEventsByGameRowID: %v", err)
+	}
+	if len(events) == 0 {
+		t.Error("expected at least one game event to be persisted after a move")
+	}
 }

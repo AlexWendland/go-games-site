@@ -47,7 +47,7 @@ func makeTestManager(t *testing.T) *gamemanager.Manager {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	return gamemanager.NewManager(ctx)
+	return gamemanager.NewManager(ctx, gamemanager.NoOpGameStart())
 }
 
 func TestGameHandler_CreateLobby(t *testing.T) {
