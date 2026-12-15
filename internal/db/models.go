@@ -9,13 +9,6 @@ import (
 	"time"
 )
 
-type AiUser struct {
-	ID       int64
-	GameType string
-	AiType   string
-	Name     string
-}
-
 type Game struct {
 	ID         int64
 	GameID     string
@@ -25,27 +18,25 @@ type Game struct {
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
 	FinishedAt *time.Time
-	State      json.RawMessage
-	Metadata   json.RawMessage
+	Settings   json.RawMessage
 }
 
 type GameEvent struct {
 	ID             int64
 	GameID         int64
-	Position       int64
+	Position       *int64
 	SequenceNumber int64
-	Data           json.RawMessage
+	Payload        json.RawMessage
+	NewState       json.RawMessage
+	GameStatus     string
 	CreatedAt      time.Time
 }
 
 type Position struct {
 	ID       int64
 	GameID   int64
-	UserID   *int64
-	AiUserID *int64
+	UserID   int64
 	Position int64
-	JoinedAt time.Time
-	LeftAt   *time.Time
 }
 
 type Session struct {

@@ -19,46 +19,34 @@ CREATE TABLE sessions (
 CREATE INDEX idx_sessions_session_token ON sessions (session_token);
 CREATE INDEX idx_sessions_user_id ON sessions (user_id);
 
-CREATE TABLE ai_users (
-    id        INTEGER PRIMARY KEY AUTOINCREMENT,
-    game_type TEXT NOT NULL,
-    ai_type   TEXT NOT NULL,
-    name      TEXT NOT NULL
-);
-
 CREATE TABLE games (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    game_id       TEXT      NOT NULL UNIQUE,
-    game_type     TEXT      NOT NULL,
-    status        TEXT      NOT NULL CHECK (status IN ('open', 'finished')),
-    created_by    INTEGER   NOT NULL REFERENCES users(id),
-    created_at    TIMESTAMP NOT NULL,
-    updated_at    TIMESTAMP NOT NULL,
-    finished_at   TIMESTAMP,
-    state         JSON,
-    metadata      JSON
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id     TEXT      NOT NULL UNIQUE,
+    game_type   TEXT      NOT NULL,
+    status      TEXT      NOT NULL CHECK (status IN ('open', 'finished')),
+    created_by  INTEGER   NOT NULL REFERENCES users(id),
+    created_at  TIMESTAMP NOT NULL,
+    updated_at  TIMESTAMP NOT NULL,
+    finished_at TIMESTAMP,
+    settings    JSON
 );
 
 CREATE TABLE positions (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    game_id    INTEGER   NOT NULL REFERENCES games(id),
-    user_id    INTEGER            REFERENCES users(id),
-    ai_user_id INTEGER            REFERENCES ai_users(id),
-    position   INTEGER   NOT NULL,
-    joined_at  TIMESTAMP NOT NULL,
-    left_at    TIMESTAMP,
-    CHECK (
-        (user_id IS NOT NULL AND ai_user_id IS NULL) OR
-        (user_id IS NULL AND ai_user_id IS NOT NULL)
-    )
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id  INTEGER NOT NULL REFERENCES games(id),
+    user_id  INTEGER NOT NULL REFERENCES users(id),
+    position INTEGER NOT NULL,
+    UNIQUE (game_id, position)
 );
 
 CREATE TABLE game_events (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     game_id         INTEGER   NOT NULL REFERENCES games(id),
-    position        INTEGER   NOT NULL,
+    position        INTEGER,
     sequence_number INTEGER   NOT NULL,
-    data            JSON,
+    payload         JSON,
+    new_state       JSON      NOT NULL,
+    game_status     TEXT      NOT NULL CHECK (game_status IN ('open', 'finished')),
     created_at      TIMESTAMP NOT NULL
 );
 
@@ -72,6 +60,5 @@ DROP INDEX idx_sessions_user_id;
 DROP TABLE game_events;
 DROP TABLE positions;
 DROP TABLE games;
-DROP TABLE ai_users;
 DROP TABLE sessions;
 DROP TABLE users;

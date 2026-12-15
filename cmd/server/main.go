@@ -47,7 +47,8 @@ func main() {
 	// Set up services
 	authService := service.MakeAuthService(dbConnection)
 	userService := service.MakeUserService(dbConnection)
-	manager := gamemanager.NewManager(context.Background())
+	gameStart := gamemanager.NewSQLCGameStart(dbConnection)
+	manager := gamemanager.NewManager(context.Background(), gameStart)
 
 	// Set up CORS
 	corsMiddleware := cors.New(cors.Options{

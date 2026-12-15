@@ -2,16 +2,19 @@ package gamemanager
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/AlexWendland/go-games-site/internal/domain"
+	"github.com/AlexWendland/go-games-site/internal/game"
+	"github.com/AlexWendland/go-games-site/internal/match"
 )
 
 func TestManager_CreateLobby_validGameType(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	manager := NewManager(ctx)
+	manager := NewManager(ctx, NoOpGameStart())
 
 	lobbyId, err := manager.CreateLobby("tictactoe", domain.PlayerId{UserId: "host"})
 
@@ -33,7 +36,7 @@ func TestManager_CreateLobby_validGameType(t *testing.T) {
 func TestManager_CreateLobby_unknownGameType(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	manager := NewManager(ctx)
+	manager := NewManager(ctx, NoOpGameStart())
 
 	_, err := manager.CreateLobby("chess", domain.PlayerId{UserId: "host"})
 
@@ -43,7 +46,7 @@ func TestManager_CreateLobby_unknownGameType(t *testing.T) {
 }
 
 func TestManager_GetLobby_notFound(t *testing.T) {
-	manager := NewManager(context.Background())
+	manager := NewManager(context.Background(), NoOpGameStart())
 
 	_, ok := manager.GetLobby("nonexistent")
 
@@ -53,7 +56,7 @@ func TestManager_GetLobby_notFound(t *testing.T) {
 }
 
 func TestManager_GetMatch_notFound(t *testing.T) {
-	manager := NewManager(context.Background())
+	manager := NewManager(context.Background(), NoOpGameStart())
 
 	_, ok := manager.GetMatch("nonexistent")
 
@@ -64,7 +67,7 @@ func TestManager_GetMatch_notFound(t *testing.T) {
 
 func TestManager_lobbyRemovedAfterContextCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	manager := NewManager(ctx)
+	manager := NewManager(ctx, NoOpGameStart())
 
 	lobbyId, err := manager.CreateLobby("tictactoe", domain.PlayerId{UserId: "host"})
 	if err != nil {
@@ -81,4 +84,54 @@ func TestManager_lobbyRemovedAfterContextCancel(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	t.Error("lobby not removed from registry within 1 second of context cancel")
+}
+
+func TestManager_buildOnStartFunc_createsMatch(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	manager := NewManager(ctx, NoOpGameStart())
+
+	factory := game.Registry["tictactoe"]
+	host := domain.PlayerId{UserId: "host"}
+	onStart := manager.buildOnStartFunc(factory, "tictactoe", host)
+
+	positions := map[domain.PlayerPositionNumber]domain.PlayerId{
+		0: host,
+		1: {UserId: "guest"},
+	}
+	matchId, err := onStart(positions, json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatalf("onStart() error = %v", err)
+	}
+	if matchId == "" {
+		t.Error("onStart() returned empty match ID")
+	}
+	if _, ok := manager.GetMatch(matchId); !ok {
+		t.Error("match not registered after onStart()")
+	}
+}
+
+func TestNoOpGameStart_returnsMatchService(t *testing.T) {
+	ctx := context.Background()
+	svc := NoOpGameStart()
+	matchSvc, err := svc.StartGame(ctx, "id", "tictactoe", domain.PlayerId{UserId: "host"},
+		map[domain.PlayerPositionNumber]domain.PlayerId{0: {UserId: "host"}},
+		json.RawMessage(`{}`),
+	)
+	if err != nil {
+		t.Fatalf("StartGame() error = %v", err)
+	}
+	if err := matchSvc.SaveGameAction(ctx, noOpActionRecord()); err != nil {
+		t.Fatalf("SaveGameAction() error = %v", err)
+	}
+}
+
+func noOpActionRecord() match.GameActionRecord {
+	return match.GameActionRecord{
+		SequenceNumber: 0,
+		Payload:        json.RawMessage(`{}`),
+		NewState:       json.RawMessage(`{}`),
+		GameStatus:     "open",
+		CreatedAt:      time.Now(),
+	}
 }

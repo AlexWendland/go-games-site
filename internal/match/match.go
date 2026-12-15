@@ -41,8 +41,8 @@ type GameActionRecord struct {
 }
 
 type MatchDbService interface {
-	SaveGameAction(ctx context.Context, gameId string, record GameActionRecord) error
-	GetCurrentEventCount(ctx context.Context, gameId string) (int, error)
+	SaveGameAction(ctx context.Context, record GameActionRecord) error
+	GetCurrentEventCount(ctx context.Context) (int, error)
 }
 
 type Subscriber struct {
@@ -65,7 +65,7 @@ type Match struct {
 }
 
 func CreateMatch(ctx context.Context, game Game, gameId string, positions map[domain.PlayerPositionNumber]domain.PlayerId, db MatchDbService) (*Match, error) {
-	eventCount, err := db.GetCurrentEventCount(ctx, gameId)
+	eventCount, err := db.GetCurrentEventCount(ctx)
 	if err != nil {
 		return nil, domain.ErrDatabase
 	}
@@ -238,7 +238,7 @@ func (m *Match) handleMoveAction(ctx context.Context, userId domain.PlayerId, pa
 	timeOfChange := time.Now()
 	sequenceNumber := m.eventCount
 
-	err = m.dbService.SaveGameAction(ctx, m.gameId, GameActionRecord{
+	err = m.dbService.SaveGameAction(ctx, GameActionRecord{
 		Position:       &playerPosition,
 		SequenceNumber: sequenceNumber,
 		Payload:        payload,
@@ -280,7 +280,7 @@ func (m *Match) handleTimedEvent(ctx context.Context, eventID string) {
 	sequenceNumber := m.eventCount
 	eventPayload, _ := json.Marshal(eventID)
 
-	if err := m.dbService.SaveGameAction(ctx, m.gameId, GameActionRecord{
+	if err := m.dbService.SaveGameAction(ctx, GameActionRecord{
 		Position:       nil,
 		SequenceNumber: sequenceNumber,
 		Payload:        eventPayload,
