@@ -166,7 +166,7 @@ export interface components {
             /** @description Game type identifier (e.g. "tictactoe") */
             game_type: string;
             /** @enum {string} */
-            status: "open" | "finished";
+            status: "lobby" | "open" | "finished";
             /** @description Map of position number (as string) to player info. Keys are "0", "1", etc. */
             players: {
                 [key: string]: components["schemas"]["PlayerInfo"];
@@ -197,7 +197,7 @@ export interface components {
             game_type: string;
         };
         CreateLobbyResponse: {
-            lobby_id: string;
+            game_id: string;
         };
         /** @description All server-to-client WebSocket messages share this envelope. `type` determines how to interpret `payload`. */
         GameUpdate: {

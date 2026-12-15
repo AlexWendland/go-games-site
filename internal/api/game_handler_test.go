@@ -84,8 +84,8 @@ func TestGameHandler_CreateLobby(t *testing.T) {
 				if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
 					t.Fatalf("decode response: %v", err)
 				}
-				if resp.LobbyId == "" {
-					t.Error("response lobby_id is empty")
+				if resp.GameId == "" {
+					t.Error("response game_id is empty")
 				}
 			}
 		})

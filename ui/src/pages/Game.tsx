@@ -4,11 +4,13 @@ import { apiFetch } from "../api/client";
 import { getGame } from "../games";
 import type { GameHistoryEvent, PlayerInfo } from "../games/types";
 import { FullPageMessage } from "../components/FullPageMessage";
+import { LobbyView } from "../components/LobbyView";
+import type { MatchStartState } from "../components/LobbyView";
 
 type GameMetadata = {
   game_id: string;
   game_type: string;
-  status: "open" | "finished";
+  status: "lobby" | "open" | "finished";
   players: Record<string, PlayerInfo>;
 };
 
@@ -81,6 +83,19 @@ export default function Game() {
     return () => controller.abort();
   }, [gameId]);
 
+  // Set when transitioning from lobby to match within this page session.
+  // Bypasses the API status so the match renders without waiting for a re-fetch.
+  const [matchNavState, setMatchNavState] = useState<MatchStartState | null>(null);
+
+  // Persist matchNavState to sessionStorage so a refresh after lobby→match transition
+  // doesn't drop the player back to spectator.
+  useEffect(() => {
+    if (!gameId || !matchNavState) return;
+    try {
+      sessionStorage.setItem(`match:${gameId}`, JSON.stringify(matchNavState));
+    } catch {}
+  }, [gameId, matchNavState]);
+
   const [historyData, setHistoryData] = useState<HistoryData | null>(null);
   const [historyError, setHistoryError] = useState(false);
 
@@ -150,6 +165,23 @@ export default function Game() {
     );
   }
 
+  // Show lobby UI when the game hasn't started yet, unless we just transitioned
+  // from the lobby (matchNavState or existing navigation/session state indicates a match).
+  const hasMatchState =
+    matchNavState !== null ||
+    navigationState.myPosition !== undefined ||
+    storedState.myPosition !== undefined;
+
+  if (gameMetadata.status === "lobby" && !hasMatchState) {
+    return (
+      <LobbyView
+        gameId={gameId ?? ""}
+        game={game}
+        onGameStarted={setMatchNavState}
+      />
+    );
+  }
+
   // History is loading when the game is finished but neither data nor an error has arrived yet.
   const historyLoading = gameMetadata.status === "finished" && historyData === null && !historyError;
 
@@ -204,11 +236,12 @@ export default function Game() {
     );
   }
 
-  const myPosition = navigationState.myPosition ?? storedState.myPosition ?? null;
-  const settings = navigationState.settings ?? storedState.settings ?? {};
+  const myPosition = matchNavState?.myPosition ?? navigationState.myPosition ?? storedState.myPosition ?? null;
+  const settings = matchNavState?.settings ?? navigationState.settings ?? storedState.settings ?? {};
 
   // Fall back to player names from the API when navigating directly to a live game URL.
   const positionNames: Record<number, string> =
+    matchNavState?.positionNames ??
     navigationState.positionNames ??
     storedState.positionNames ??
     Object.fromEntries(

@@ -124,6 +124,42 @@ func TestGetGame_notFound(t *testing.T) {
 	}
 }
 
+func TestGetGame_lobbyStatus(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	manager := gamemanager.NewManager(ctx, gamemanager.NoOpGameStart())
+	gameId, err := manager.CreateLobby("tictactoe", domain.PlayerId{UserId: "host"})
+	if err != nil {
+		t.Fatalf("CreateLobby: %v", err)
+	}
+
+	server := httptest.NewServer(ApiHandler(&config.Config{}, makeTestAuth(), UserServiceStub{}, manager, openTestDB(t)))
+	t.Cleanup(server.Close)
+
+	resp, err := http.Get(server.URL + "/game/" + gameId)
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	var body GameResponse
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if body.GameId != gameId {
+		t.Errorf("GameId = %q, want %q", body.GameId, gameId)
+	}
+	if body.GameType != "tictactoe" {
+		t.Errorf("GameType = %q, want %q", body.GameType, "tictactoe")
+	}
+	if body.Status != GameResponseStatusLobby {
+		t.Errorf("Status = %q, want %q", body.Status, GameResponseStatusLobby)
+	}
+}
+
 func TestGetGame_dbErrorOnLookup(t *testing.T) {
 	querier := gameHistoryQuerierStub{
 		getGameByGameID: func(_ context.Context, _ string) (db.Game, error) {
@@ -223,6 +259,29 @@ func TestGetGameHistory_openGameReturns404(t *testing.T) {
 	server := newStubServer(t, database)
 
 	resp, err := http.Get(server.URL + "/game/live-game/history")
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("status = %d, want 403", resp.StatusCode)
+	}
+}
+
+func TestGetGameHistory_lobbyReturns403(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	manager := gamemanager.NewManager(ctx, gamemanager.NoOpGameStart())
+	gameId, err := manager.CreateLobby("tictactoe", domain.PlayerId{UserId: "host"})
+	if err != nil {
+		t.Fatalf("CreateLobby: %v", err)
+	}
+
+	server := httptest.NewServer(ApiHandler(&config.Config{}, makeTestAuth(), UserServiceStub{}, manager, openTestDB(t)))
+	t.Cleanup(server.Close)
+
+	resp, err := http.Get(server.URL + "/game/" + gameId + "/history")
 	if err != nil {
 		t.Fatalf("GET: %v", err)
 	}
