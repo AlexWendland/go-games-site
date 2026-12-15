@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useParams, useLocation } from "react-router-dom";
 import { getGame } from "../games";
 
@@ -24,13 +24,17 @@ export default function Match() {
     }
   });
 
+  // Captured once so the persist effect does not re-run on every render.
+  const navigationStateRef = useRef(navigationState);
+
   // Persist navigation state to sessionStorage so a refresh can recover it.
   useEffect(() => {
-    if (!matchId || navigationState.myPosition === undefined) return;
+    const state = navigationStateRef.current;
+    if (!matchId || state.myPosition === undefined) return;
     try {
-      sessionStorage.setItem(`match:${matchId}`, JSON.stringify(navigationState));
+      sessionStorage.setItem(`match:${matchId}`, JSON.stringify(state));
     } catch {}
-  }, [matchId, navigationState]);
+  }, [matchId]);
 
   const myPosition = navigationState.myPosition ?? storedState.myPosition ?? null;
   const positionNames = navigationState.positionNames ?? storedState.positionNames ?? {};

@@ -120,12 +120,16 @@ func (m *matchDB) SaveGameAction(ctx context.Context, record match.GameActionRec
 		p := int64(*record.Position)
 		position = &p
 	}
+	payload := record.Payload
+	if payload == nil {
+		payload = json.RawMessage("null")
+	}
 	return m.database.WithTx(ctx, func(q *db.Queries) error {
 		if err := q.InsertGameEvent(ctx, db.InsertGameEventParams{
 			GameID:         m.gameRowID,
 			Position:       position,
 			SequenceNumber: int64(record.SequenceNumber),
-			Payload:        record.Payload,
+			Payload:        payload,
 			NewState:       record.NewState,
 			GameStatus:     record.GameStatus,
 			CreatedAt:      record.CreatedAt,

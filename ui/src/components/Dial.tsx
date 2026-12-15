@@ -27,6 +27,10 @@ export function Dial<T extends string | number>({
   const [offset, setOffset] = useState(0);
   const [animating, setAnimating] = useState(false);
 
+  /* eslint-disable react/set-state-in-effect, react-hooks/exhaustive-deps
+     Syncs derived displayIndex to prop changes with a double-render (intentional).
+     displayIndex is omitted from deps because including it causes an infinite loop:
+     the effect sets displayIndex, which would immediately re-trigger it. */
   useEffect(() => {
     const i = options.indexOf(value as never);
     if (i !== -1 && i !== displayIndex) {
@@ -35,6 +39,7 @@ export function Dial<T extends string | number>({
       setAnimating(false);
     }
   }, [value, options]);
+  /* eslint-enable react/set-state-in-effect, react-hooks/exhaustive-deps */
 
   const readOnly = !onChange;
 

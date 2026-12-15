@@ -44,5 +44,12 @@
     };
 
     # Frontend hooks
+    ui-typecheck = {
+      enable = true;
+      name = "TypeScript type check";
+      entry = "bash -c 'cd ui && npx tsc --noEmit'";
+      pass_filenames = false;
+      files = "\\.(ts|tsx)$";
+    };
   };
 }

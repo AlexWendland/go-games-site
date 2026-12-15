@@ -1,15 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MatchComponentProps } from "../types";
+import { TicTacToeBoard } from "./components/Board";
+import { findWinningLine, statusText } from "./components/utils";
+import type { TicTacToeState } from "./components/utils";
 import { PlayerCard } from "../../components/match/PlayerCard";
 import { getWsUrl } from "../../api/client";
-
-type TicTacToeState = {
-  board: string[];
-  current_player: "x" | "o";
-  status: "open" | "finished";
-  winner: "x" | "o" | "draw" | "";
-  turn_deadline_unix: number;
-};
 
 type ServerMessage = {
   type: string;
@@ -18,25 +13,6 @@ type ServerMessage = {
   connected_positions?: number[];
   player_position?: number | null;
 };
-
-const winLines = [
-  [0, 1, 2],
-  [3, 4, 5],
-  [6, 7, 8],
-  [0, 3, 6],
-  [1, 4, 7],
-  [2, 5, 8],
-  [0, 4, 8],
-  [2, 4, 6],
-];
-
-function findWinningLine(board: string[], winner: string): number[] {
-  if (!winner || winner === "draw") return [];
-  for (const line of winLines) {
-    if (line.every((i) => board[i] === winner)) return line;
-  }
-  return [];
-}
 
 function useMatchWebSocket(matchId: string) {
   const [gameState, setGameState] = useState<TicTacToeState | null>(null);
@@ -113,21 +89,6 @@ function useMatchWebSocket(matchId: string) {
   return { gameState, wsError, connected, connectedPositions, serverPosition, makeMove };
 }
 
-function statusText(
-  gameState: TicTacToeState,
-  positionNames: Record<number, string>,
-): string {
-  if (gameState.status === "finished") {
-    if (gameState.winner === "draw") return "Draw!";
-    const winnerPosition = gameState.winner === "x" ? 0 : 1;
-    const winnerName = positionNames[winnerPosition] ?? gameState.winner.toUpperCase();
-    return `${winnerName} wins!`;
-  }
-  const activePosition = gameState.current_player === "x" ? 0 : 1;
-  const activeName = positionNames[activePosition] ?? gameState.current_player.toUpperCase();
-  return `${activeName}'s turn`;
-}
-
 export function TicTacToeMatch({ matchId, myPosition: propPosition, positionNames, settings }: MatchComponentProps) {
   const { gameState, wsError, connected, connectedPositions, serverPosition, makeMove } = useMatchWebSocket(matchId);
   const myPosition = propPosition ?? serverPosition;
@@ -136,7 +97,7 @@ export function TicTacToeMatch({ matchId, myPosition: propPosition, positionName
   const [secondsLeft, setSecondsLeft] = useState(0);
   useEffect(() => {
     if (!gameState || gameState.status !== "open" || !gameState.turn_deadline_unix) {
-      setSecondsLeft(0);
+      setSecondsLeft(0); // eslint-disable-line react/set-state-in-effect -- resetting the timer synchronously when game state changes; correct before the interval is set up
       return;
     }
     const updateTimer = () => {
@@ -195,39 +156,11 @@ export function TicTacToeMatch({ matchId, myPosition: propPosition, positionName
       )}
 
       {/* Board */}
-      <div className="grid grid-cols-3 gap-2 max-w-xs mx-auto mb-6">
-        {board.map((cell, index) => {
-          const isEmpty = cell === "";
-          const isWinCell = winLine.includes(index);
-          const canClick = isMyTurn && isEmpty;
-          return (
-            <button
-              key={index}
-              onClick={() => canClick && makeMove(index)}
-              disabled={!canClick}
-              className={[
-                "aspect-square flex items-center justify-center border border-[#585858] text-4xl font-bold transition-colors select-none",
-                isWinCell
-                  ? "bg-purple-800 border-purple-500"
-                  : "metal-panel",
-                canClick ? "hover:brightness-125 cursor-pointer" : "cursor-default",
-              ].join(" ")}
-            >
-              <span
-                className={
-                  cell === "x"
-                    ? "text-purple-400"
-                    : cell === "o"
-                      ? "text-gold-400"
-                      : ""
-                }
-              >
-                {cell === "x" ? "X" : cell === "o" ? "O" : ""}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      <TicTacToeBoard
+        board={board}
+        winLine={winLine}
+        onMove={isMyTurn ? makeMove : undefined}
+      />
 
       {/* Error */}
       {wsError && (

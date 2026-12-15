@@ -1,19 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MatchComponentProps } from "../types";
+import { UltimateBoard } from "./components/Board";
+import { statusText } from "./components/utils";
+import type { UltimateState } from "./components/utils";
 import { PlayerCard } from "../../components/match/PlayerCard";
 import { getWsUrl } from "../../api/client";
-
-type UltimateState = {
-  moves: (number | null)[];
-  sector_to_play: number | null;
-  sectors_owned: (number | null)[];
-  winner: number | null;
-  winning_line: number[];
-  move_number: number;
-  status: string;
-  turn_deadline_unix: number;
-  remaining_time: [number, number];
-};
 
 type ServerMessage = {
   type: string;
@@ -93,97 +84,6 @@ function useMatchWebSocket(matchId: string) {
   return { gameState, wsError, connected, connectedPositions, serverPosition, makeMove };
 }
 
-function statusText(state: UltimateState, positionNames: Record<number, string>): string {
-  if (state.status === "finished") {
-    if (state.winner === null) return "Draw!";
-    const name = positionNames[state.winner] ?? (state.winner === 0 ? "X" : "O");
-    return `${name} wins!`;
-  }
-  const currentPosition = state.move_number % 2;
-  const name = positionNames[currentPosition] ?? (currentPosition === 0 ? "X" : "O");
-  return `${name}'s turn`;
-}
-
-// ── Sector components ──────────────────────────────────────────────────────
-
-type SectorProps = {
-  sectorIndex: number;
-  state: UltimateState;
-  isMyTurn: boolean;
-  onMove: (globalIndex: number) => void;
-};
-
-function WonSector({ winner, inWinLine }: { winner: number; inWinLine: boolean }) {
-  const borderClass = inWinLine
-    ? winner === 0
-      ? "border-purple-400"
-      : "border-gold-300"
-    : "border-[#707070]";
-  const textClass = winner === 0 ? "text-purple-200" : "text-gold-200";
-  return (
-    <div
-      className={`metal-panel border-2 ${borderClass} flex items-center justify-center`}
-      style={{ aspectRatio: "1" }}
-    >
-      <span className={`text-4xl font-bold font-display ${textClass}`}>
-        {winner === 0 ? "X" : "O"}
-      </span>
-    </div>
-  );
-}
-
-function Sector({ sectorIndex, state, isMyTurn, onMove }: SectorProps) {
-  const sectorOwner = state.sectors_owned[sectorIndex];
-  if (sectorOwner !== null) {
-    return (
-      <WonSector
-        winner={sectorOwner % 2}
-        inWinLine={state.winning_line.includes(sectorIndex)}
-      />
-    );
-  }
-
-  const isForcedHere = state.sector_to_play === sectorIndex;
-  const isFreeChoice = state.sector_to_play === null;
-  const isActiveSector = isForcedHere || isFreeChoice;
-  const borderClass = isMyTurn && isActiveSector ? "border-purple-400" : "border-[#707070]";
-
-  return (
-    <div className={`metal-panel border-2 ${borderClass} p-1 ${isMyTurn && isActiveSector ? "brightness-110" : ""}`}>
-      <div className="grid grid-cols-3 gap-0.5">
-        {Array.from({ length: 9 }, (_, localIndex) => {
-          const globalIndex = sectorIndex * 9 + localIndex;
-          const cellValue = state.moves[globalIndex];
-          const isClickable =
-            isMyTurn && isActiveSector && cellValue === null && state.status === "open";
-          const textClass =
-            cellValue !== null
-              ? cellValue % 2 === 0
-                ? "text-purple-300"
-                : "text-gold-300"
-              : "";
-          return (
-            <button
-              key={localIndex}
-              onClick={() => isClickable && onMove(globalIndex)}
-              disabled={!isClickable}
-              className={[
-                "aspect-square flex items-center justify-center",
-                "border border-[#585858] metal-panel",
-                "text-base font-bold select-none",
-                isClickable ? "hover:brightness-150 cursor-pointer" : "cursor-default",
-                textClass,
-              ].join(" ")}
-            >
-              {cellValue !== null ? (cellValue % 2 === 0 ? "X" : "O") : ""}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 // ── Match page ─────────────────────────────────────────────────────────────
 
 export function UltimateMatch({
@@ -205,7 +105,7 @@ export function UltimateMatch({
 
   useEffect(() => {
     if (!gameState || gameState.status !== "open") {
-      setSecondsLeft([0, 0]);
+      setSecondsLeft([0, 0]); // eslint-disable-line react/set-state-in-effect -- resetting the timer synchronously when game state changes; correct before the interval is set up
       return;
     }
     const updateTimer = () => {
@@ -281,17 +181,10 @@ export function UltimateMatch({
       )}
 
       {gameState && (
-        <div className="grid grid-cols-3 gap-2 w-full max-w-lg mx-auto mb-6">
-          {Array.from({ length: 9 }, (_, sectorIndex) => (
-            <Sector
-              key={sectorIndex}
-              sectorIndex={sectorIndex}
-              state={gameState}
-              isMyTurn={isMyTurn}
-              onMove={makeMove}
-            />
-          ))}
-        </div>
+        <UltimateBoard
+          state={gameState}
+          onMove={isMyTurn ? makeMove : undefined}
+        />
       )}
 
       {wsError && (

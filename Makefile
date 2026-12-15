@@ -1,10 +1,15 @@
 .DEFAULT_GOAL := build
 
-.PHONY: fmt vet lint test coverage coverage-check build run clean ui-build ui-dev generate run-ui-backend run-ui-frontend docker-build
+.PHONY: fmt vet lint test coverage coverage-check build run clean ui-build ui-dev ui-check generate run-ui-backend run-ui-frontend docker-build
 
 # Frontend
 ui-build:
 	cd ui && npm run build
+
+# Type-check and lint the frontend without a full build
+ui-check:
+	cd ui && npx tsc --noEmit
+	cd ui && npm run lint
 
 #   Run backend only, expecting frontend on :5173 (ui-dev mode)
 run-ui-backend: build

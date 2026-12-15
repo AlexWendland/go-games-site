@@ -72,7 +72,7 @@ function LoginRegister() {
 
   // Register user ID: validate format immediately, then debounce availability check
   useEffect(() => {
-    setRegUserIdState("empty");
+    setRegUserIdState("empty"); // eslint-disable-line react/set-state-in-effect -- synchronous state reset before async debounce is intentional
     if (!regUserId) return;
 
     const formatError = validateUserId(regUserId);
@@ -217,13 +217,17 @@ function LoginRegister() {
 
 function AccountInfo() {
   const { auth, updateDisplayName, logout } = useAuth();
-  if (auth.status !== "authenticated") return null;
-  const { user } = auth;
+
+  const user = auth.status === "authenticated" ? auth.user : null;
 
   const [editing, setEditing] = useState(false);
-  const [newDisplayName, setNewDisplayName] = useState(user.display_name);
+  const [newDisplayName, setNewDisplayName] = useState(user?.display_name ?? "");
   const [displayNameState, setDisplayNameState] = useState<FieldState>("valid");
   const [error, setError] = useState<string | null>(null);
+
+  if (!user) return null;
+  // After this point TypeScript knows user is non-null; re-bind to satisfy the checker.
+  const authenticatedUser = user;
 
   function handleDisplayNameChange(value: string) {
     setNewDisplayName(value);
@@ -244,13 +248,13 @@ function AccountInfo() {
   }
 
   function handleCancel() {
-    setNewDisplayName(user.display_name);
+    setNewDisplayName(authenticatedUser.display_name);
     setDisplayNameState("valid");
     setEditing(false);
     setError(null);
   }
 
-  const createdAt = new Date(user.created_at).toLocaleDateString(undefined, {
+  const createdAt = new Date(authenticatedUser.created_at).toLocaleDateString(undefined, {
     year: "numeric",
     month: "long",
     day: "numeric",
@@ -301,7 +305,7 @@ function AccountInfo() {
             </form>
           ) : (
             <div className="flex items-center gap-2">
-              <p className="text-white">{user.display_name}</p>
+              <p className="text-white">{authenticatedUser.display_name}</p>
               <button
                 onClick={() => setEditing(true)}
                 className="text-gray-500 hover:text-purple-400 transition-colors"

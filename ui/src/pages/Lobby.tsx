@@ -219,21 +219,22 @@ export default function Lobby() {
         userId !== null
           ? (data.players.find((p) => p.player.user_id === userId)?.position ?? null)
           : null;
-      navigate(`/match/${gameType ?? ""}/${matchId}`, {
+      navigate(`/game/${matchId}`, {
         state: { myPosition, positionNames, settings: data.settings },
       });
     },
-    [navigate, gameType, auth],
+    [navigate, auth],
   );
 
   const { lobbyData, wsError, connected, hasConnected, connectionFailed, actions } = useLobbyWebSocket(lobbyId ?? "", onMatchStart);
 
-  // Keep refs in sync so onMatchStart always sees the latest values.
+  // eslint-disable-next-line react/refs -- "latest ref" pattern: written during render so the WS callback always reads fresh state without being a stale closure
   latestLobbyDataRef.current = lobbyData;
 
   // Fetch display names for connected users. The ref prevents duplicate requests;
   // the effect re-runs whenever the connected list changes (join/leave/connect/disconnect).
   const [displayNames, setDisplayNames] = useState<Map<string, string>>(new Map());
+  // eslint-disable-next-line react/refs -- same "latest ref" pattern as above
   latestDisplayNamesRef.current = displayNames;
   const fetchedIds = useRef<Set<string>>(new Set());
 

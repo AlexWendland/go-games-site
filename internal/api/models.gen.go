@@ -7,6 +7,42 @@ import (
 	"time"
 )
 
+// Defines values for GameHistoryEventGameStatus.
+const (
+	GameHistoryEventGameStatusFinished GameHistoryEventGameStatus = "finished"
+	GameHistoryEventGameStatusOpen     GameHistoryEventGameStatus = "open"
+)
+
+// Valid indicates whether the value is a known member of the GameHistoryEventGameStatus enum.
+func (e GameHistoryEventGameStatus) Valid() bool {
+	switch e {
+	case GameHistoryEventGameStatusFinished:
+		return true
+	case GameHistoryEventGameStatusOpen:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GameResponseStatus.
+const (
+	GameResponseStatusFinished GameResponseStatus = "finished"
+	GameResponseStatusOpen     GameResponseStatus = "open"
+)
+
+// Valid indicates whether the value is a known member of the GameResponseStatus enum.
+func (e GameResponseStatus) Valid() bool {
+	switch e {
+	case GameResponseStatusFinished:
+		return true
+	case GameResponseStatusOpen:
+		return true
+	default:
+		return false
+	}
+}
+
 // CreateLobbyRequest defines model for CreateLobbyRequest.
 type CreateLobbyRequest struct {
 	// GameType Game type identifier (e.g. "tictactoe")
@@ -29,9 +65,54 @@ type Error struct {
 	Message *string `json:"message,omitempty"`
 }
 
+// GameHistoryEvent defines model for GameHistoryEvent.
+type GameHistoryEvent struct {
+	CreatedAt  time.Time                  `json:"created_at"`
+	GameStatus GameHistoryEventGameStatus `json:"game_status"`
+
+	// NewState Complete game state after this event.
+	NewState map[string]interface{} `json:"new_state"`
+
+	// Payload Raw move input that produced this state transition.
+	Payload *map[string]interface{} `json:"payload,omitempty"`
+
+	// Position Position of the player who caused this event; null for timed events.
+	Position       *int `json:"position,omitempty"`
+	SequenceNumber int  `json:"sequence_number"`
+}
+
+// GameHistoryEventGameStatus defines model for GameHistoryEvent.GameStatus.
+type GameHistoryEventGameStatus string
+
+// GameHistoryResponse defines model for GameHistoryResponse.
+type GameHistoryResponse struct {
+	Events []GameHistoryEvent `json:"events"`
+}
+
+// GameResponse defines model for GameResponse.
+type GameResponse struct {
+	GameId string `json:"game_id"`
+
+	// GameType Game type identifier (e.g. "tictactoe")
+	GameType string `json:"game_type"`
+
+	// Players Map of position number (as string) to player info. Keys are "0", "1", etc.
+	Players map[string]PlayerInfo `json:"players"`
+	Status  GameResponseStatus    `json:"status"`
+}
+
+// GameResponseStatus defines model for GameResponse.Status.
+type GameResponseStatus string
+
 // LogInRequest defines model for LogInRequest.
 type LogInRequest struct {
 	UserId string `json:"user_id"`
+}
+
+// PlayerInfo defines model for PlayerInfo.
+type PlayerInfo struct {
+	DisplayName string `json:"display_name"`
+	UserId      string `json:"user_id"`
 }
 
 // UpdateUserRequest defines model for UpdateUserRequest.

@@ -62,5 +62,4 @@ The flow of a game will be as follows:
 ## Todo
 
 - [ ] Add game AI stuff
-- [ ] Handle old games - don't start up a new room but design a flow to just send the old states so people can replay them.
 - [ ] Personal player settings in the lobby (e.g. colour, display preferences) — the lobby action format supports this via the `Data` field, just needs new action types and UI.

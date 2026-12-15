@@ -65,7 +65,7 @@ func main() {
 	server.Handle("/", web.WebServerHandler())
 	server.Handle("/api/", corsMiddleware.Handler(
 		middleware.Logging(
-			http.StripPrefix("/api", api.ApiHandler(cfg, authService, userService, manager)),
+			http.StripPrefix("/api", api.ApiHandler(cfg, authService, userService, manager, dbConnection)),
 		),
 	))
 
