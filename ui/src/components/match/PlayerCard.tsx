@@ -8,6 +8,7 @@ type PlayerCardProps = {
   connected: boolean;
   secondsLeft: number;
   maxSeconds: number;
+  showTimer?: boolean;
 };
 
 export function PlayerCard({
@@ -18,8 +19,10 @@ export function PlayerCard({
   connected,
   secondsLeft,
   maxSeconds,
+  showTimer,
 }: PlayerCardProps) {
   const timerPercent = maxSeconds > 0 ? Math.min(100, Math.round((secondsLeft / maxSeconds) * 100)) : 0;
+  const displayTimer = (showTimer ?? isActive) && maxSeconds > 0;
   const timerColor =
     timerPercent > 50 ? "bg-green-500" : timerPercent > 20 ? "bg-yellow-500" : "bg-red-500";
 
@@ -50,7 +53,7 @@ export function PlayerCard({
           />
         )}
       </div>
-      {isActive && maxSeconds > 0 && (
+      {displayTimer && (
         <div className="mt-2">
           <div className="flex justify-between text-xs text-gray-400 mb-1">
             <span>Time remaining</span>
