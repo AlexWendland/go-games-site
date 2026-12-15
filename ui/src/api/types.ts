@@ -51,7 +51,7 @@ export interface paths {
         };
         /**
          * Get game metadata
-         * @description Returns the game type, status, and player list for any started game. Safe to call on open or finished games — no hidden game state is included.
+         * @description Returns the game type, status, and player list. Status is `lobby` while waiting to start, `open` while in progress, and `finished` once complete. Safe to call at any lifecycle stage — no hidden game state is included.
          */
         get: operations["getGame"];
         put?: never;

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	"github.com/AlexWendland/go-games-site/internal/game/tictactoe"
+	"github.com/AlexWendland/go-games-site/internal/game/topconnectfour"
 	"github.com/AlexWendland/go-games-site/internal/game/ultimate"
 	"github.com/AlexWendland/go-games-site/internal/lobby"
 	"github.com/AlexWendland/go-games-site/internal/match"
@@ -24,5 +25,9 @@ var Registry = map[string]Factory{
 	"ultimate": {
 		NewSettings: func() lobby.GameSettings { return ultimate.NewSettings() },
 		NewGame:     func(settings json.RawMessage) (match.Game, error) { return ultimate.NewGame(settings) },
+	},
+	"topconnectfour": {
+		NewSettings: func() lobby.GameSettings { return topconnectfour.NewSettings() },
+		NewGame:     func(settings json.RawMessage) (match.Game, error) { return topconnectfour.NewGame(settings) },
 	},
 }
