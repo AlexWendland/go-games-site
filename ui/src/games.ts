@@ -21,6 +21,9 @@ import { TicTacToeHistory } from "./games/tictactoe/History";
 import { UltimateMatch } from "./games/ultimate/Match";
 import { UltimateHistory } from "./games/ultimate/History";
 import { UltimateSettingsPanel } from "./games/ultimate/SettingsPanel";
+import { TopConnectFourSettingsPanel } from "./games/topconnectfour/SettingsPanel";
+import { TopConnectFourMatch } from "./games/topconnectfour/Match";
+import { TopConnectFourHistory } from "./games/topconnectfour/History";
 
 export const GAMES: GameConfig[] = [
   {
@@ -42,6 +45,16 @@ export const GAMES: GameConfig[] = [
     SettingsPanel: UltimateSettingsPanel,
     MatchComponent: UltimateMatch,
     HistoryComponent: UltimateHistory,
+  },
+  {
+    id: "topconnectfour",
+    displayName: "Topological Connect Four",
+    description: "Connect four in a row on a board with exotic topology — torus, Möbius strip, Klein bottle, and more.",
+    maxPlayers: 4,
+    positionLabels: ["P1", "P2", "P3", "P4"],
+    SettingsPanel: TopConnectFourSettingsPanel,
+    MatchComponent: TopConnectFourMatch,
+    HistoryComponent: TopConnectFourHistory,
   },
 ];
 
