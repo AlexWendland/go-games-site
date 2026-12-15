@@ -35,6 +35,7 @@ type Subscriber struct {
 type Lobby struct {
 	game             GameSettings
 	gameId           string
+	gameType         string
 	hostId           domain.PlayerId
 	inputChannel     chan GameAction
 	onStart          OnStartFunc
@@ -47,10 +48,11 @@ type Lobby struct {
 	subMutex         sync.Mutex
 }
 
-func CreateLobby(gameId string, hostId domain.PlayerId, game GameSettings, onStart OnStartFunc) *Lobby {
+func CreateLobby(gameId string, gameType string, hostId domain.PlayerId, game GameSettings, onStart OnStartFunc) *Lobby {
 	return &Lobby{
 		game:             game,
 		gameId:           gameId,
+		gameType:         gameType,
 		hostId:           hostId,
 		inputChannel:     make(chan GameAction, ChannelSize),
 		onStart:          onStart,
@@ -62,6 +64,10 @@ func CreateLobby(gameId string, hostId domain.PlayerId, game GameSettings, onSta
 
 func (l *Lobby) GetInputChannel() chan<- GameAction {
 	return l.inputChannel
+}
+
+func (l *Lobby) GameType() string {
+	return l.gameType
 }
 
 func (l *Lobby) Serve(ctx context.Context, onShutdown func()) {

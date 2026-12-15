@@ -22,6 +22,7 @@ type GameManager interface {
 	CreateLobby(gameType string, hostId domain.PlayerId) (string, error)
 	GetLobby(id string) (*lobby.Lobby, bool)
 	GetMatch(id string) (*match.Match, bool)
+	GetLobbyInfo(id string) (gameType string, found bool)
 }
 
 type GameHandler struct {
@@ -54,7 +55,7 @@ func (h *GameHandler) CreateLobby(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	writeJSON(w, http.StatusCreated, CreateLobbyResponse{LobbyId: lobbyId})
+	writeJSON(w, http.StatusCreated, CreateLobbyResponse{GameId: lobbyId})
 }
 
 func (h *GameHandler) LobbyWebSocket(w http.ResponseWriter, r *http.Request) {

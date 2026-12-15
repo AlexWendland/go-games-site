@@ -161,7 +161,7 @@ func TestCreateLobby(t *testing.T) {
 		return "match-id", nil
 	}
 
-	lobby := CreateLobby("abcde", Player1, game, onStart)
+	lobby := CreateLobby("abcde", "tictactoe", Player1, game, onStart)
 
 	if lobby.gameId != "abcde" {
 		t.Errorf("gameId = %s, want abcde", lobby.gameId)
@@ -743,7 +743,7 @@ func Test_Serve_callsOnStartAndExits(t *testing.T) {
 		return "match-id", nil
 	}
 	game := GameSettingsStub{getMaxPlayers: func() domain.PlayerPositionNumber { return 2 }}
-	l := CreateLobby("game1", Player1, game, onStart)
+	l := CreateLobby("game1", "tictactoe", Player1, game, onStart)
 
 	done := make(chan struct{})
 	go func() {
@@ -759,7 +759,7 @@ func Test_Serve_callsOnStartAndExits(t *testing.T) {
 }
 
 func TestAddSubscriber_queuesConnectedAction(t *testing.T) {
-	l := CreateLobby("game-id", Player1, GameSettingsStub{getMaxPlayers: func() domain.PlayerPositionNumber { return 2 }}, nil)
+	l := CreateLobby("game-id", "tictactoe", Player1, GameSettingsStub{getMaxPlayers: func() domain.PlayerPositionNumber { return 2 }}, nil)
 
 	l.AddSubscriber(Player1)
 

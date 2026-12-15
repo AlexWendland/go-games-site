@@ -28,6 +28,7 @@ func (e GameHistoryEventGameStatus) Valid() bool {
 // Defines values for GameResponseStatus.
 const (
 	GameResponseStatusFinished GameResponseStatus = "finished"
+	GameResponseStatusLobby    GameResponseStatus = "lobby"
 	GameResponseStatusOpen     GameResponseStatus = "open"
 )
 
@@ -35,6 +36,8 @@ const (
 func (e GameResponseStatus) Valid() bool {
 	switch e {
 	case GameResponseStatusFinished:
+		return true
+	case GameResponseStatusLobby:
 		return true
 	case GameResponseStatusOpen:
 		return true
@@ -51,7 +54,7 @@ type CreateLobbyRequest struct {
 
 // CreateLobbyResponse defines model for CreateLobbyResponse.
 type CreateLobbyResponse struct {
-	LobbyId string `json:"lobby_id"`
+	GameId string `json:"game_id"`
 }
 
 // CreateUserRequest defines model for CreateUserRequest.

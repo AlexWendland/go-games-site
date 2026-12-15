@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -95,7 +96,7 @@ func TestIntegration_lobbyToMatch(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&createResp); err != nil {
 		t.Fatalf("decode create lobby response: %v", err)
 	}
-	lobbyPath := "/lobby/" + createResp.LobbyId + "/ws"
+	lobbyPath := "/lobby/" + createResp.GameId + "/ws"
 
 	// Player1 connects; the lobby immediately broadcasts the connected-player list.
 	conn1 := dialWS(t, server, lobbyPath, "player1")
@@ -189,11 +190,15 @@ func TestIntegration_lobbyToMatch_persists(t *testing.T) {
 	if err != nil {
 		t.Fatalf("POST /lobby: %v", err)
 	}
+	if resp.StatusCode != http.StatusCreated {
+		body, _ := io.ReadAll(resp.Body)
+		t.Fatalf("POST /lobby status = %d, want 201, body: %s", resp.StatusCode, body)
+	}
 	var createResp CreateLobbyResponse
 	if err := json.NewDecoder(resp.Body).Decode(&createResp); err != nil {
 		t.Fatalf("decode create lobby response: %v", err)
 	}
-	lobbyPath := "/lobby/" + createResp.LobbyId + "/ws"
+	lobbyPath := "/lobby/" + createResp.GameId + "/ws"
 
 	conn1 := dialWS(t, server, lobbyPath, "player1")
 	defer func() { _ = conn1.Close() }()

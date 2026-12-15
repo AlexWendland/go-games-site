@@ -254,7 +254,7 @@ func ApiHandler(cfg *config.Config, authService AuthService, userService UserSer
 	apiRouter := http.NewServeMux()
 	h := Handler{cfg, authService, userService}
 	g := &GameHandler{authService, gameManager}
-	gh := &gameHistoryHandler{querier}
+	gh := &gameHistoryHandler{querier: querier, gameManager: gameManager}
 
 	// Docs page
 	apiRouter.Handle("/docs/", http.StripPrefix("/docs", swaggerUIHandler()))

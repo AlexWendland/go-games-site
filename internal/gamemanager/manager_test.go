@@ -93,7 +93,7 @@ func TestManager_buildOnStartFunc_createsMatch(t *testing.T) {
 
 	factory := game.Registry["tictactoe"]
 	host := domain.PlayerId{UserId: "host"}
-	onStart := manager.buildOnStartFunc(factory, "tictactoe", host)
+	onStart := manager.buildOnStartFunc(factory, "game-abc", "tictactoe", host)
 
 	positions := map[domain.PlayerPositionNumber]domain.PlayerId{
 		0: host,

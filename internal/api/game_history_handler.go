@@ -21,31 +21,72 @@ type GameHistoryQuerier interface {
 }
 
 type gameHistoryHandler struct {
-	querier GameHistoryQuerier
+	querier     GameHistoryQuerier
+	gameManager GameManager
 }
 
 // lookupGame fetches the game by game_id, writing the HTTP error and returning
-// false when the game is not found or on a DB error.
+// false when the game is not found, still in lobby, or on a DB error.
+// A lobby-state game returns 403; a truly unknown ID returns 404.
 func (h *gameHistoryHandler) lookupGame(ctx context.Context, w http.ResponseWriter, gameID string) (db.Game, bool) {
 	game, err := h.querier.GetGameByGameID(ctx, gameID)
-	if errors.Is(err, sql.ErrNoRows) {
-		http.Error(w, "game not found", http.StatusNotFound)
-		return db.Game{}, false
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return db.Game{}, false
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		if _, found := h.gameManager.GetLobbyInfo(gameID); found {
+			http.Error(w, "game is not finished", http.StatusForbidden)
+			return db.Game{}, false
+		}
+		// Retry DB once to close the lobby→match transition race.
+		game, err = h.querier.GetGameByGameID(ctx, gameID)
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "game not found", http.StatusNotFound)
+			return db.Game{}, false
+		}
+		if err != nil {
+			http.Error(w, "internal server error", http.StatusInternalServerError)
+			return db.Game{}, false
+		}
 	}
 	return game, true
 }
 
 func (h *gameHistoryHandler) getGame(w http.ResponseWriter, r *http.Request) {
-	game, ok := h.lookupGame(r.Context(), w, r.PathValue("game_id"))
-	if !ok {
+	gameID := r.PathValue("game_id")
+
+	dbGame, err := h.querier.GetGameByGameID(r.Context(), gameID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 
-	playerRows, err := h.querier.GetPlayersByGameRowID(r.Context(), game.ID)
+	// Game not in DB yet — check if there is an active in-memory lobby.
+	if errors.Is(err, sql.ErrNoRows) {
+		gameType, found := h.gameManager.GetLobbyInfo(gameID)
+		if found {
+			writeJSON(w, http.StatusOK, GameResponse{
+				GameId:   gameID,
+				GameType: gameType,
+				Status:   GameResponseStatusLobby,
+				Players:  map[string]PlayerInfo{},
+			})
+			return
+		}
+		// Retry DB once to close the lobby→match transition race.
+		dbGame, err = h.querier.GetGameByGameID(r.Context(), gameID)
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "game not found", http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			http.Error(w, "internal server error", http.StatusInternalServerError)
+			return
+		}
+	}
+
+	playerRows, err := h.querier.GetPlayersByGameRowID(r.Context(), dbGame.ID)
 	if err != nil {
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
@@ -60,9 +101,9 @@ func (h *gameHistoryHandler) getGame(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, GameResponse{
-		GameId:   game.GameID,
-		GameType: game.GameType,
-		Status:   GameResponseStatus(game.Status),
+		GameId:   dbGame.GameID,
+		GameType: dbGame.GameType,
+		Status:   GameResponseStatus(dbGame.Status),
 		Players:  players,
 	})
 }

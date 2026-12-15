@@ -2,15 +2,19 @@
 
 ## UI design aesthetic
 
-The site's visual language is modelled on the **Devil's Plan** (Netflix Korean reality show, seasons 1–2) game-explanation screen style: an industrial concrete wall with physical metal signs bolted to it and text either stamped on those signs or carved directly into the wall.
+The site's visual language is modelled on the **Devil's Plan** (Netflix Korean reality show) game-explanation screen style: an industrial concrete wall with physical metal signs bolted to it and text either stamped on those signs or carved directly into the wall.
+
+The UI is written in react using tailwind css. Use tailwind css for as much as possible. Instead of defining custom colours in tailwind css instead use the preset colours in main.css.
 
 ### Background
 
-`ui/public/background_wall.jpg` is the active background. Applied in `main.css` as `background-size: cover; background-attachment: fixed`. Fallback `background-color: #5a5a5a`.
+`ui/public/background_wall.jpg` is the active background. Applied in `main.css`. It is a grey concrete wall.
 
-### No rounding — ever
+Text and components should either look carved into the background or floating ontop.
 
-Zero border radius everywhere. Never add `rounded`, `rounded-lg`, `rounded-full`, or any variant. All UI elements are rectilinear with hard, 90-degree corners.
+### Harsh and hard aesthetic
+
+The look is industrial which normally has hard lines and darker colours. Icons and pictures should be angular and use shadow.
 
 ### Typography
 
@@ -46,11 +50,9 @@ Custom scales are defined in `main.css`. Key roles:
 | Concrete background | `background_wall.jpg` / fallback `#5a5a5a` |
 | Metal panel | `.metal-panel` gradient (~`#2e2e2e`–`#464646`) |
 | Primary accent | Purple (`purple-600` buttons, `purple-200`/`purple-300` text on metal, `purple-900` active state) |
-| Player 1 (X) | Purple — `text-purple-300` / `text-purple-200` |
-| Player 2 (O) | Gold — `text-gold-300` / `text-gold-200` (custom scale defined in `main.css`) |
+| Secondary accent | Gold — `text-gold-300` / `text-gold-200` |
 | Text on concrete | `.text-carved` (`rgba(0,0,0,0.62)` + text-shadow) |
 | Text on metal | `text-white` / `text-gray-100` |
-| Borders | `#707070` (prominent) / `#585858` (subtle) |
 | Active player | `bg-purple-900 border-purple-600` |
 
 ### Avoid
@@ -61,6 +63,7 @@ Custom scales are defined in `main.css`. Key roles:
 - Semi-transparent backgrounds (`bg-*/40`, `bg-*/30`, etc.)
 - Gradients you write by hand — `.metal-panel` is the only gradient in the UI
 - Glassmorphism / backdrop-blur effects
+- Using colours that are not defined in main.css.
 
 ## Before saying a task is done
 
@@ -85,6 +88,8 @@ Custom scales are defined in `main.css`. Key roles:
    ```
 
    Wait for the results of whichever reviewers you spawned. Address any important findings before reporting the task complete.
+
+4. Start up the front and backend then try the features out you have built using the chrome skill. Also try some standard actions to make sure they still work - such as registering a user, signing in, viewing the profile, starting a game lobby.
 
 ## Before opening a PR
 

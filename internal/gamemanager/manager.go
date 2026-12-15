@@ -36,28 +36,29 @@ func NewManager(ctx context.Context, gameStart GameStartService) *Manager {
 }
 
 // CreateLobby creates a lobby for the given game type, starts its Serve loop,
-// and registers it. Returns the lobby ID.
+// and registers it. Returns the game ID, which is reused as the match ID when
+// the game starts so a single URL covers the full game lifecycle.
 func (m *Manager) CreateLobby(gameType string, hostId domain.PlayerId) (string, error) {
 	factory, ok := game.Registry[gameType]
 	if !ok {
 		return "", fmt.Errorf("unknown game type: %s", gameType)
 	}
 
-	lobbyId := uuid.New().String()
+	gameId := uuid.New().String()
 	settings := factory.NewSettings()
-	onStart := m.buildOnStartFunc(factory, gameType, hostId)
+	onStart := m.buildOnStartFunc(factory, gameId, gameType, hostId)
 
-	l := lobby.CreateLobby(lobbyId, hostId, settings, onStart)
+	l := lobby.CreateLobby(gameId, gameType, hostId, settings, onStart)
 	m.mu.Lock()
-	m.lobbies[lobbyId] = l
+	m.lobbies[gameId] = l
 	m.mu.Unlock()
 
 	go l.Serve(m.ctx, func() {
 		m.mu.Lock()
-		delete(m.lobbies, lobbyId)
+		delete(m.lobbies, gameId)
 		m.mu.Unlock()
 	})
-	return lobbyId, nil
+	return gameId, nil
 }
 
 func (m *Manager) GetLobby(id string) (*lobby.Lobby, bool) {
@@ -74,33 +75,44 @@ func (m *Manager) GetMatch(id string) (*match.Match, bool) {
 	return match, ok
 }
 
-func (m *Manager) buildOnStartFunc(factory game.Factory, gameType string, hostId domain.PlayerId) lobby.OnStartFunc {
+// GetLobbyInfo returns the game type for an active in-memory lobby, used by
+// the game API to serve a "lobby" status before the game starts.
+func (m *Manager) GetLobbyInfo(id string) (gameType string, found bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	l, ok := m.lobbies[id]
+	if !ok {
+		return "", false
+	}
+	return l.GameType(), true
+}
+
+func (m *Manager) buildOnStartFunc(factory game.Factory, gameId string, gameType string, hostId domain.PlayerId) lobby.OnStartFunc {
 	return func(positions map[domain.PlayerPositionNumber]domain.PlayerId, settings json.RawMessage) (string, error) {
 		gameInstance, err := factory.NewGame(settings)
 		if err != nil {
 			return "", fmt.Errorf("creating game: %w", err)
 		}
 
-		matchId := uuid.New().String()
-		dbService, err := m.gameStart.StartGame(m.ctx, matchId, gameType, hostId, positions, settings)
+		dbService, err := m.gameStart.StartGame(m.ctx, gameId, gameType, hostId, positions, settings)
 		if err != nil {
 			return "", fmt.Errorf("persisting game start: %w", err)
 		}
 
-		matchInstance, err := match.CreateMatch(m.ctx, gameInstance, matchId, positions, dbService)
+		matchInstance, err := match.CreateMatch(m.ctx, gameInstance, gameId, positions, dbService)
 		if err != nil {
 			return "", fmt.Errorf("creating match: %w", err)
 		}
 
 		m.mu.Lock()
-		m.matches[matchId] = matchInstance
+		m.matches[gameId] = matchInstance
 		m.mu.Unlock()
 
 		go matchInstance.Serve(m.ctx, func() {
 			m.mu.Lock()
-			delete(m.matches, matchId)
+			delete(m.matches, gameId)
 			m.mu.Unlock()
 		})
-		return matchId, nil
+		return gameId, nil
 	}
 }

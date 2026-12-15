@@ -29,7 +29,7 @@ function GameCard({ game }: { game: GameConfig }) {
         return;
       }
       const data: CreateLobbyResponse = await response.json();
-      navigate(`/lobby/${game.id}/${data.lobby_id}`);
+      navigate(`/game/${data.game_id}`);
     } catch {
       setError("Network error. Please try again.");
     } finally {
@@ -40,11 +40,11 @@ function GameCard({ game }: { game: GameConfig }) {
   return (
     <div className="metal-panel border-2 border-[#707070] p-6 flex flex-col gap-4">
       <div>
-        <h2 className="text-2xl font-display text-purple-200">
+        <h2 className="text-2xl font-semibold text-purple-200">
           {game.displayName}
         </h2>
-        <p className="mt-1 text-gray-400 text-sm">{game.description}</p>
-        <p className="mt-1 text-gray-500 text-sm">{game.maxPlayers} players</p>
+        <p className="mt-1 text-gray-300 text-sm">{game.description}</p>
+        <p className="mt-1 text-gray-300 text-sm">{game.maxPlayers} players</p>
       </div>
       {error && <p className="text-red-400 text-sm">{error}</p>}
       {auth.status === "authenticated" ? (
