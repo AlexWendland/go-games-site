@@ -16,6 +16,8 @@ export type GameConfig = {
 // Imported here so the registry is the single place to add new games.
 import { TicTacToeSettingsPanel } from "./games/tictactoe/SettingsPanel";
 import { TicTacToeMatch } from "./games/tictactoe/Match";
+import { UltimateMatch } from "./games/ultimate/Match";
+import { UltimateSettingsPanel } from "./games/ultimate/SettingsPanel";
 
 export const GAMES: GameConfig[] = [
   {
@@ -26,6 +28,15 @@ export const GAMES: GameConfig[] = [
     positionLabels: ["X", "O"],
     SettingsPanel: TicTacToeSettingsPanel,
     MatchComponent: TicTacToeMatch,
+  },
+  {
+    id: "ultimate",
+    displayName: "Ultimate Tic Tac Toe",
+    description: "Nine boards in one. Win sectors to claim the meta-board.",
+    maxPlayers: 2,
+    positionLabels: ["X", "O"],
+    SettingsPanel: UltimateSettingsPanel,
+    MatchComponent: UltimateMatch,
   },
 ];
 

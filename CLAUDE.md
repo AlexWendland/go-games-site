@@ -62,6 +62,16 @@ Custom scales are defined in `main.css`. Key roles:
 - Gradients you write by hand — `.metal-panel` is the only gradient in the UI
 - Glassmorphism / backdrop-blur effects
 
+## Before saying a task is done
+
+Run `git stash` to stash your changes, then `git stash pop` to restore them and run the pre-commit hooks:
+
+```
+pre-commit run --files $(git diff --name-only)
+```
+
+Fix any failures before reporting the task complete.
+
 ## Before opening a PR
 
 Run `make coverage-check` to confirm coverage has not dropped below the committed baseline in `.coverage-baseline`. This is enforced by CI and will block the PR if it fails.
