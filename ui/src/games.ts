@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
-import type { SettingsPanelProps, MatchComponentProps } from "./games/types";
+import type { SettingsPanelProps, MatchComponentProps, HistoryComponentProps } from "./games/types";
 
-export type { SettingsPanelProps, MatchComponentProps };
+export type { SettingsPanelProps, MatchComponentProps, HistoryComponentProps };
 
 export type GameConfig = {
   id: string;
@@ -11,12 +11,15 @@ export type GameConfig = {
   positionLabels: string[];
   SettingsPanel: ComponentType<SettingsPanelProps> | null;
   MatchComponent: ComponentType<MatchComponentProps> | null;
+  HistoryComponent: ComponentType<HistoryComponentProps> | null;
 };
 
 // Imported here so the registry is the single place to add new games.
 import { TicTacToeSettingsPanel } from "./games/tictactoe/SettingsPanel";
 import { TicTacToeMatch } from "./games/tictactoe/Match";
+import { TicTacToeHistory } from "./games/tictactoe/History";
 import { UltimateMatch } from "./games/ultimate/Match";
+import { UltimateHistory } from "./games/ultimate/History";
 import { UltimateSettingsPanel } from "./games/ultimate/SettingsPanel";
 
 export const GAMES: GameConfig[] = [
@@ -28,6 +31,7 @@ export const GAMES: GameConfig[] = [
     positionLabels: ["X", "O"],
     SettingsPanel: TicTacToeSettingsPanel,
     MatchComponent: TicTacToeMatch,
+    HistoryComponent: TicTacToeHistory,
   },
   {
     id: "ultimate",
@@ -37,6 +41,7 @@ export const GAMES: GameConfig[] = [
     positionLabels: ["X", "O"],
     SettingsPanel: UltimateSettingsPanel,
     MatchComponent: UltimateMatch,
+    HistoryComponent: UltimateHistory,
   },
 ];
 

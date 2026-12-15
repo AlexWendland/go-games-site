@@ -150,6 +150,50 @@ func (q *Queries) GetGameEventsByGameRowID(ctx context.Context, gameID int64) ([
 	return items, nil
 }
 
+const getPlayersByGameRowID = `-- name: GetPlayersByGameRowID :many
+SELECT p.position, u.user_id, u.display_name
+FROM positions p
+JOIN users u ON u.id = p.user_id
+WHERE p.game_id = ?
+ORDER BY p.position
+`
+
+type GetPlayersByGameRowIDRow struct {
+	Position    int64
+	UserID      string
+	DisplayName string
+}
+
+// GetPlayersByGameRowID
+//
+//	SELECT p.position, u.user_id, u.display_name
+//	FROM positions p
+//	JOIN users u ON u.id = p.user_id
+//	WHERE p.game_id = ?
+//	ORDER BY p.position
+func (q *Queries) GetPlayersByGameRowID(ctx context.Context, gameID int64) ([]GetPlayersByGameRowIDRow, error) {
+	rows, err := q.db.QueryContext(ctx, getPlayersByGameRowID, gameID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetPlayersByGameRowIDRow
+	for rows.Next() {
+		var i GetPlayersByGameRowIDRow
+		if err := rows.Scan(&i.Position, &i.UserID, &i.DisplayName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertGameEvent = `-- name: InsertGameEvent :exec
 INSERT INTO game_events (game_id, position, sequence_number, payload, new_state, game_status, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?)

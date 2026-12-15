@@ -77,7 +77,7 @@ func TestIntegration_lobbyToMatch(t *testing.T) {
 	defer cancel()
 
 	manager := gamemanager.NewManager(ctx, gamemanager.NoOpGameStart())
-	server := httptest.NewServer(ApiHandler(&config.Config{}, makeTestAuth(), UserServiceStub{}, manager))
+	server := httptest.NewServer(ApiHandler(&config.Config{}, makeTestAuth(), UserServiceStub{}, manager, nil))
 	defer server.Close()
 
 	// Create the lobby.
@@ -178,7 +178,7 @@ func TestIntegration_lobbyToMatch_persists(t *testing.T) {
 	}
 
 	manager := gamemanager.NewManager(ctx, gamemanager.NewSQLCGameStart(database))
-	server := httptest.NewServer(ApiHandler(&config.Config{}, makeTestAuth(), UserServiceStub{}, manager))
+	server := httptest.NewServer(ApiHandler(&config.Config{}, makeTestAuth(), UserServiceStub{}, manager, database))
 	defer server.Close()
 
 	// Create lobby, both players join, start game — same flow as the other test.

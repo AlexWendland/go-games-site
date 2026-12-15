@@ -113,6 +113,61 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorised'
+  /api/game/{game_id}:
+    get:
+      summary: Get game metadata
+      description: >
+        Returns the game type, status, and player list for any started game.
+        Safe to call on open or finished games — no hidden game state is included.
+      operationId: getGame
+      security: []
+      parameters:
+        - name: game_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Game found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/game/{game_id}/history:
+    get:
+      summary: Get the full move history of a finished game
+      description: >
+        Returns every game event in sequence order, each including the complete
+        game state after that move. Only available once the game is finished —
+        returns 403 for in-progress games to prevent hidden-information leaks.
+      operationId: getGameHistory
+      security: []
+      parameters:
+        - name: game_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Game history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameHistoryResponse'
+        '403':
+          description: Game exists but is not yet finished
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /api/lobby:
     post:
       summary: Create a lobby for a given game type
@@ -253,6 +308,81 @@ components:
       properties:
         message:
           type: string
+
+    PlayerInfo:
+      type: object
+      required:
+        - user_id
+        - display_name
+      properties:
+        user_id:
+          type: string
+        display_name:
+          type: string
+
+    GameResponse:
+      type: object
+      required:
+        - game_id
+        - game_type
+        - status
+        - players
+      properties:
+        game_id:
+          type: string
+        game_type:
+          type: string
+          description: Game type identifier (e.g. "tictactoe")
+        status:
+          type: string
+          enum: [open, finished]
+        players:
+          type: object
+          description: >
+            Map of position number (as string) to player info.
+            Keys are "0", "1", etc.
+          additionalProperties:
+            $ref: '#/components/schemas/PlayerInfo'
+
+    GameHistoryEvent:
+      type: object
+      required:
+        - sequence_number
+        - new_state
+        - game_status
+        - created_at
+      properties:
+        sequence_number:
+          type: integer
+        position:
+          type: integer
+          nullable: true
+          description: Position of the player who caused this event; null for timed events.
+        payload:
+          type: object
+          nullable: true
+          additionalProperties: true
+          description: Raw move input that produced this state transition.
+        new_state:
+          type: object
+          additionalProperties: true
+          description: Complete game state after this event.
+        game_status:
+          type: string
+          enum: [open, finished]
+        created_at:
+          type: string
+          format: date-time
+
+    GameHistoryResponse:
+      type: object
+      required:
+        - events
+      properties:
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/GameHistoryEvent'
 
     CreateLobbyRequest:
       type: object

@@ -42,6 +42,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/game/{game_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get game metadata
+         * @description Returns the game type, status, and player list for any started game. Safe to call on open or finished games — no hidden game state is included.
+         */
+        get: operations["getGame"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/game/{game_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the full move history of a finished game
+         * @description Returns every game event in sequence order, each including the complete game state after that move. Only available once the game is finished — returns 403 for in-progress games to prevent hidden-information leaks.
+         */
+        get: operations["getGameHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/lobby": {
         parameters: {
             query?: never;
@@ -116,6 +156,41 @@ export interface components {
         };
         Error: {
             message?: string;
+        };
+        PlayerInfo: {
+            user_id: string;
+            display_name: string;
+        };
+        GameResponse: {
+            game_id: string;
+            /** @description Game type identifier (e.g. "tictactoe") */
+            game_type: string;
+            /** @enum {string} */
+            status: "open" | "finished";
+            /** @description Map of position number (as string) to player info. Keys are "0", "1", etc. */
+            players: {
+                [key: string]: components["schemas"]["PlayerInfo"];
+            };
+        };
+        GameHistoryEvent: {
+            sequence_number: number;
+            /** @description Position of the player who caused this event; null for timed events. */
+            position?: number | null;
+            /** @description Raw move input that produced this state transition. */
+            payload?: {
+                [key: string]: unknown;
+            } | null;
+            /** @description Complete game state after this event. */
+            new_state: {
+                [key: string]: unknown;
+            };
+            /** @enum {string} */
+            game_status: "open" | "finished";
+            /** Format: date-time */
+            created_at: string;
+        };
+        GameHistoryResponse: {
+            events: components["schemas"]["GameHistoryEvent"][];
         };
         CreateLobbyRequest: {
             /** @description Game type identifier (e.g. "tictactoe") */
@@ -342,6 +417,61 @@ export interface operations {
                     "application/json": components["schemas"]["UserResponse"];
                 };
             };
+        };
+    };
+    getGame: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                game_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Game found */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameResponse"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getGameHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                game_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Game history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameHistoryResponse"];
+                };
+            };
+            /** @description Game exists but is not yet finished */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: components["responses"]["NotFound"];
         };
     };
     createLobby: {

@@ -250,10 +250,11 @@ func (h Handler) GetUser(w http.ResponseWriter, r *http.Request) {
 
 // Entry point
 
-func ApiHandler(cfg *config.Config, authService AuthService, userService UserService, gameManager GameManager) http.Handler {
+func ApiHandler(cfg *config.Config, authService AuthService, userService UserService, gameManager GameManager, querier GameHistoryQuerier) http.Handler {
 	apiRouter := http.NewServeMux()
 	h := Handler{cfg, authService, userService}
 	g := &GameHandler{authService, gameManager}
+	gh := &gameHistoryHandler{querier}
 
 	// Docs page
 	apiRouter.Handle("/docs/", http.StripPrefix("/docs", swaggerUIHandler()))
@@ -272,6 +273,10 @@ func ApiHandler(cfg *config.Config, authService AuthService, userService UserSer
 	apiRouter.Handle("POST /lobby", authService.AuthMiddleware(http.HandlerFunc(g.CreateLobby)))
 	apiRouter.Handle("GET /lobby/{lobby_id}/ws", authService.AuthMiddleware(http.HandlerFunc(g.LobbyWebSocket)))
 	apiRouter.Handle("GET /match/{match_id}/ws", authService.AuthMiddleware(http.HandlerFunc(g.MatchWebSocket)))
+
+	// Game history routes (no auth — game replays are publicly viewable)
+	apiRouter.HandleFunc("GET /game/{game_id}", gh.getGame)
+	apiRouter.HandleFunc("GET /game/{game_id}/history", gh.getGameHistory)
 
 	return apiRouter
 }

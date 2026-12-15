@@ -192,6 +192,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 // Hook
 // ---------------------------------------------------------------------------
 
+// eslint-disable-next-line react/only-export-components -- hook and provider are tightly coupled; splitting files adds indirection for no practical benefit
 export function useAuth(): AuthContextValue {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error("useAuth must be used within <AuthProvider>");

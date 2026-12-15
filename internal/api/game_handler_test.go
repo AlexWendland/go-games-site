@@ -65,7 +65,7 @@ func TestGameHandler_CreateLobby(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			handler := ApiHandler(&config.Config{}, makeTestAuth(), UserServiceStub{}, makeTestManager(t))
+			handler := ApiHandler(&config.Config{}, makeTestAuth(), UserServiceStub{}, makeTestManager(t), nil)
 
 			req := httptest.NewRequest(http.MethodPost, "/lobby", strings.NewReader(tt.body))
 			req.Header.Set("Content-Type", "application/json")
@@ -93,7 +93,7 @@ func TestGameHandler_CreateLobby(t *testing.T) {
 }
 
 func TestGameHandler_LobbyWebSocket_unauthenticated(t *testing.T) {
-	handler := ApiHandler(&config.Config{}, makeTestAuth(), UserServiceStub{}, makeTestManager(t))
+	handler := ApiHandler(&config.Config{}, makeTestAuth(), UserServiceStub{}, makeTestManager(t), nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/lobby/any/ws", nil)
 	w := httptest.NewRecorder()
@@ -105,7 +105,7 @@ func TestGameHandler_LobbyWebSocket_unauthenticated(t *testing.T) {
 }
 
 func TestGameHandler_LobbyWebSocket_notFound(t *testing.T) {
-	handler := ApiHandler(&config.Config{}, makeTestAuth(), UserServiceStub{}, makeTestManager(t))
+	handler := ApiHandler(&config.Config{}, makeTestAuth(), UserServiceStub{}, makeTestManager(t), nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/lobby/nonexistent/ws", nil)
 	req.AddCookie(&http.Cookie{Name: domain.UserIDCookieName, Value: "player1"})
@@ -118,7 +118,7 @@ func TestGameHandler_LobbyWebSocket_notFound(t *testing.T) {
 }
 
 func TestGameHandler_MatchWebSocket_unauthenticated(t *testing.T) {
-	handler := ApiHandler(&config.Config{}, makeTestAuth(), UserServiceStub{}, makeTestManager(t))
+	handler := ApiHandler(&config.Config{}, makeTestAuth(), UserServiceStub{}, makeTestManager(t), nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/match/any/ws", nil)
 	w := httptest.NewRecorder()
@@ -130,7 +130,7 @@ func TestGameHandler_MatchWebSocket_unauthenticated(t *testing.T) {
 }
 
 func TestGameHandler_MatchWebSocket_notFound(t *testing.T) {
-	handler := ApiHandler(&config.Config{}, makeTestAuth(), UserServiceStub{}, makeTestManager(t))
+	handler := ApiHandler(&config.Config{}, makeTestAuth(), UserServiceStub{}, makeTestManager(t), nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/match/nonexistent/ws", nil)
 	req.AddCookie(&http.Cookie{Name: domain.UserIDCookieName, Value: "player1"})

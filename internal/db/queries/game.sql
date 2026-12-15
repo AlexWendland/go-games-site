@@ -21,3 +21,10 @@ SELECT * FROM games WHERE game_id = ?;
 
 -- name: GetGameEventsByGameRowID :many
 SELECT * FROM game_events WHERE game_id = ? ORDER BY sequence_number;
+
+-- name: GetPlayersByGameRowID :many
+SELECT p.position, u.user_id, u.display_name
+FROM positions p
+JOIN users u ON u.id = p.user_id
+WHERE p.game_id = ?
+ORDER BY p.position;

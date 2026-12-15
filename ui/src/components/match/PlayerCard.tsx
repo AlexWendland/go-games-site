@@ -9,6 +9,7 @@ type PlayerCardProps = {
   secondsLeft: number;
   maxSeconds: number;
   showTimer?: boolean;
+  showConnected?: boolean;
 };
 
 export function PlayerCard({
@@ -20,6 +21,7 @@ export function PlayerCard({
   secondsLeft,
   maxSeconds,
   showTimer,
+  showConnected = true,
 }: PlayerCardProps) {
   const timerPercent = maxSeconds > 0 ? Math.min(100, Math.round((secondsLeft / maxSeconds) * 100)) : 0;
   const displayTimer = (showTimer ?? isActive) && maxSeconds > 0;
@@ -39,7 +41,7 @@ export function PlayerCard({
         <span className={`text-sm truncate ${isCurrentUser ? "font-bold text-purple-200" : "font-semibold text-gray-100"}`}>
           {name}
         </span>
-        {connected ? (
+        {showConnected && (connected ? (
           <PlugConnected
             size={20}
             className="ml-auto shrink-0 text-green-400"
@@ -51,7 +53,7 @@ export function PlayerCard({
             className="ml-auto shrink-0 text-red-400"
             aria-label="Disconnected"
           />
-        )}
+        ))}
       </div>
       {displayTimer && (
         <div className="mt-2">
@@ -59,7 +61,7 @@ export function PlayerCard({
             <span>Time remaining</span>
             <span>{secondsLeft}s</span>
           </div>
-          <div className="h-1.5 bg-gray-700 overflow-hidden">
+          <div className="h-1.5 bg-[#464646] overflow-hidden">
             <div
               className={`h-full transition-all duration-1000 ${timerColor}`}
               style={{ width: `${timerPercent}%` }}
