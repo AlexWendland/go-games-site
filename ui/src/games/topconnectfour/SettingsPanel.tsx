@@ -10,7 +10,7 @@ type TopConnectFourSettings = {
 };
 
 const PLAYER_OPTIONS = [2, 3, 4, 5, 6, 7, 8] as const;
-const BOARD_OPTIONS = [4, 5, 6, 7, 8] as const;
+const BOARD_OPTIONS = [6, 7, 8, 9, 10] as const;
 const GRAVITY_OPTIONS = ["none", "bottom", "edge"] as const;
 const GEOMETRY_OPTIONS = ["no_geometry", "torus", "band", "mobius", "klein", "rp2", "sphere"] as const;
 

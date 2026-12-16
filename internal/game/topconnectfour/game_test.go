@@ -82,10 +82,10 @@ func TestOccupiedCellRejected(t *testing.T) {
 }
 
 func TestTorusWrapHorizontal(t *testing.T) {
-	// On a 4x4 torus: cols 0,1,2,3 form a horizontal wrap.
-	// Player 0 plays (0,1), (0,2), (0,3), (0,0) — column wraps around.
-	g := makeGame(t, 4, 2, "torus", "none")
-	positions := [][2]int{{0, 1}, {0, 2}, {0, 3}}
+	// On a 6x6 torus: cols 3,4,5,0 form a horizontal wrap.
+	// Player 0 plays (0,3), (0,4), (0,5), (0,0) — column wraps around.
+	g := makeGame(t, 6, 2, "torus", "none")
+	positions := [][2]int{{0, 3}, {0, 4}, {0, 5}}
 	for _, p := range positions {
 		move(t, g, 0, p[0], p[1])
 		move(t, g, 1, 1, p[1]) // player 1 uses row 1
@@ -108,10 +108,10 @@ func TestBottomGravity(t *testing.T) {
 }
 
 func TestEdgeGravity(t *testing.T) {
-	// 4x4 board, edge gravity: a piece at the center (1,1) should not be
+	// 6x6 board, edge gravity: a piece at the center (2,2) should not be
 	// playable from the start (not touching any edge).
-	g := makeGame(t, 4, 2, "no_geometry", "edge")
-	payload, _ := json.Marshal(moveData{Row: 1, Col: 1})
+	g := makeGame(t, 6, 2, "no_geometry", "edge")
+	payload, _ := json.Marshal(moveData{Row: 2, Col: 2})
 	if err := g.MakeMove(0, payload); err == nil {
 		t.Error("expected gravity error for interior cell")
 	}
@@ -120,7 +120,7 @@ func TestEdgeGravity(t *testing.T) {
 }
 
 func TestGetGameStatusOpenThenFinished(t *testing.T) {
-	g := makeGame(t, 4, 2, "torus", "none")
+	g := makeGame(t, 6, 2, "torus", "none")
 	if g.GetGameStatus() != domain.OpenGameStatus {
 		t.Error("new game should be open")
 	}
@@ -153,17 +153,17 @@ func TestSaveAndRestoreState(t *testing.T) {
 }
 
 func TestMobiusWrapWin(t *testing.T) {
-	// A diagonal across the Möbius identification: placing at (0,1), (1,2), (2,3),
-	// and finally at board cell (0,0) — the normalised form of raw (3,4) under
-	// Möbius with boardSize=4 — should be detected as a win via direction (1,-1).
-	g := makeGame(t, 4, 2, "mobius", "none")
+	// A diagonal across the Möbius identification: placing at (2,3), (3,4), (4,5),
+	// and finally at board cell (0,0) — the normalised form of raw (5,6) under
+	// Möbius with boardSize=6 (flipCount=1 flips row 5 → 0, col=0).
+	g := makeGame(t, 6, 2, "mobius", "none")
 	// P0 builds the line; P1 fills neutral cells.
-	move(t, g, 0, 0, 1)
-	move(t, g, 1, 3, 0)
-	move(t, g, 0, 1, 2)
-	move(t, g, 1, 3, 1)
 	move(t, g, 0, 2, 3)
-	move(t, g, 1, 3, 2)
+	move(t, g, 1, 5, 0)
+	move(t, g, 0, 3, 4)
+	move(t, g, 1, 5, 1)
+	move(t, g, 0, 4, 5)
+	move(t, g, 1, 5, 2)
 	move(t, g, 0, 0, 0) // completes the winning diagonal via Möbius identification
 
 	if g.GetGameStatus() != domain.FinishedGameStatus {
@@ -183,24 +183,24 @@ func TestDraw(t *testing.T) {
 	// Inject a completely full board with no winner via SetGameState.
 	// With gravity="none", availableMoves returns all empty cells; a full board
 	// means zero available moves and winner=-1, so the game is a draw.
-	board := make([][]int, 4)
+	board := make([][]int, 6)
 	for i := range board {
-		board[i] = make([]int, 4)
+		board[i] = make([]int, 6)
 		for j := range board[i] {
-			board[i][j] = i*4 + j // unique move numbers, all non-emptyCell
+			board[i][j] = i*6 + j // unique move numbers, all non-emptyCell
 		}
 	}
 	raw, _ := json.Marshal(gameState{
 		Board:       board,
 		Winner:      emptyCell,
 		WinningLine: nil,
-		CurrentMove: 16,
-		BoardSize:   4,
+		CurrentMove: 36,
+		BoardSize:   6,
 		NumPlayers:  4,
 		Geometry:    "no_geometry",
 		Gravity:     "none",
 	})
-	g := makeGame(t, 4, 4, "no_geometry", "none")
+	g := makeGame(t, 6, 4, "no_geometry", "none")
 	g.SetGameState(raw)
 
 	if g.GetGameStatus() != domain.FinishedGameStatus {
@@ -255,7 +255,7 @@ func TestSetGameStateInvalidInputs(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			g := makeGame(t, 4, 2, "no_geometry", "none")
+			g := makeGame(t, 6, 2, "no_geometry", "none")
 			g.SetGameState(json.RawMessage(tc.raw)) // must not panic
 		})
 	}
@@ -270,8 +270,8 @@ func TestValidateSettings(t *testing.T) {
 		{"valid defaults", settingsData{MaxPlayers: 2, BoardSize: 8, Gravity: "edge", Geometry: "torus"}, false},
 		{"max_players too low", settingsData{MaxPlayers: 1, BoardSize: 8, Gravity: "none", Geometry: "torus"}, true},
 		{"max_players too high", settingsData{MaxPlayers: 9, BoardSize: 8, Gravity: "none", Geometry: "torus"}, true},
-		{"board_size too small", settingsData{MaxPlayers: 2, BoardSize: 3, Gravity: "none", Geometry: "torus"}, true},
-		{"board_size too large", settingsData{MaxPlayers: 2, BoardSize: 9, Gravity: "none", Geometry: "torus"}, true},
+		{"board_size too small", settingsData{MaxPlayers: 2, BoardSize: 5, Gravity: "none", Geometry: "torus"}, true},
+		{"board_size too large", settingsData{MaxPlayers: 2, BoardSize: 11, Gravity: "none", Geometry: "torus"}, true},
 		{"bad gravity", settingsData{MaxPlayers: 2, BoardSize: 8, Gravity: "sideways", Geometry: "torus"}, true},
 		{"bad geometry", settingsData{MaxPlayers: 2, BoardSize: 8, Gravity: "none", Geometry: "donut"}, true},
 	}
