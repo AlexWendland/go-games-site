@@ -27,6 +27,9 @@ import { TopConnectFourHistory } from "./games/topconnectfour/History";
 import { WizardSettingsPanel } from "./games/wizard/SettingsPanel";
 import { WizardMatch } from "./games/wizard/Match";
 import { WizardHistory } from "./games/wizard/History";
+import { QuantumSettingsPanel } from "./games/quantum/SettingsPanel";
+import { QuantumMatch } from "./games/quantum/Match";
+import { QuantumHistory } from "./games/quantum/History";
 
 export const GAMES: GameConfig[] = [
   {
@@ -68,6 +71,16 @@ export const GAMES: GameConfig[] = [
     SettingsPanel: WizardSettingsPanel,
     MatchComponent: WizardMatch,
     HistoryComponent: WizardHistory,
+  },
+  {
+    id: "quantum",
+    displayName: "Quantum Go Fish",
+    description: "Logic deduction card game. Cards exist in superposition — collapse the quantum states to win all 4 of a suit.",
+    maxPlayers: 6,
+    positionLabels: ["P1", "P2", "P3", "P4", "P5", "P6"],
+    SettingsPanel: QuantumSettingsPanel,
+    MatchComponent: QuantumMatch,
+    HistoryComponent: QuantumHistory,
   },
 ];
 

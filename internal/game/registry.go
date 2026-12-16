@@ -3,6 +3,7 @@ package game
 import (
 	"encoding/json"
 
+	"github.com/AlexWendland/go-games-site/internal/game/quantum"
 	"github.com/AlexWendland/go-games-site/internal/game/tictactoe"
 	"github.com/AlexWendland/go-games-site/internal/game/topconnectfour"
 	"github.com/AlexWendland/go-games-site/internal/game/ultimate"
@@ -34,5 +35,9 @@ var Registry = map[string]Factory{
 	"wizard": {
 		NewSettings: func() lobby.GameSettings { return wizard.NewSettings() },
 		NewGame:     func(settings json.RawMessage) (match.Game, error) { return wizard.NewGame(settings) },
+	},
+	"quantum": {
+		NewSettings: func() lobby.GameSettings { return quantum.NewSettings() },
+		NewGame:     func(settings json.RawMessage) (match.Game, error) { return quantum.NewGame(settings) },
 	},
 }
