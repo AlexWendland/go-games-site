@@ -11,8 +11,8 @@ import (
 const (
 	minPlayers     = 2
 	maxPlayers     = 8
-	minBoardSize   = 4
-	maxBoardSize   = 8
+	minBoardSize   = 6
+	maxBoardSize   = 10
 	defaultPlayers = 2
 	defaultBoard   = 8
 )
