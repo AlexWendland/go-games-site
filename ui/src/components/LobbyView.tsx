@@ -303,7 +303,8 @@ export function LobbyView({ gameId, game, onGameStarted }: LobbyViewProps) {
     currentUserId !== null
       ? (lobbyData.players.find((p) => p.player.user_id === currentUserId)?.position ?? null)
       : null;
-  const allPositionsFilled = lobbyData.players.length === game.maxPlayers;
+  const activePlayerCount = game.getActivePlayerCount?.(lobbyData.settings) ?? game.maxPlayers;
+  const allPositionsFilled = lobbyData.players.length === activePlayerCount;
 
   function copyLink() {
     navigator.clipboard.writeText(window.location.href).then(() => {
@@ -349,15 +350,15 @@ export function LobbyView({ gameId, game, onGameStarted }: LobbyViewProps) {
       )}
 
       {/* Position summary */}
-      <div className="mb-4 flex gap-3">
-        {Array.from({ length: game.maxPlayers }, (_, index) => {
+      <div className="mb-4 grid grid-cols-2 gap-3">
+        {Array.from({ length: activePlayerCount }, (_, index) => {
           const occupant = lobbyData.players.find((p) => p.position === index);
           const isMyPosition = occupant?.player.user_id === currentUserId;
           const canJoin = !occupant && currentUserId !== null && myPosition === null;
           return (
             <div
               key={index}
-              className="flex-1 px-3 py-2 text-sm border metal-panel border-[#585858] flex items-center justify-between gap-2"
+              className="px-3 py-2 text-sm border metal-panel border-[#585858] flex items-center justify-between gap-2 min-w-0"
             >
               <div className="flex items-center gap-2 min-w-0">
                 <span className="font-bold shrink-0 text-gray-100">{game.positionLabels[index] ?? index}</span>
@@ -445,8 +446,10 @@ export function LobbyView({ gameId, game, onGameStarted }: LobbyViewProps) {
         )}
         {isHost && !allPositionsFilled && (
           <p className="text-center text-sm text-carved">
-            Waiting for {game.maxPlayers - lobbyData.players.length} more player
-            {game.maxPlayers - lobbyData.players.length !== 1 ? "s" : ""}…
+            {(() => {
+              const remaining = Math.max(0, activePlayerCount - lobbyData.players.length);
+              return `Waiting for ${remaining} more player${remaining !== 1 ? "s" : ""}…`;
+            })()}
           </p>
         )}
       </div>

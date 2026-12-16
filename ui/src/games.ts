@@ -12,6 +12,8 @@ export type GameConfig = {
   SettingsPanel: ComponentType<SettingsPanelProps> | null;
   MatchComponent: ComponentType<MatchComponentProps> | null;
   HistoryComponent: ComponentType<HistoryComponentProps> | null;
+  /** Returns the number of active player slots for the given settings, if the game supports variable player counts. */
+  getActivePlayerCount?: (settings: Record<string, unknown>) => number;
 };
 
 // Imported here so the registry is the single place to add new games.
@@ -50,11 +52,13 @@ export const GAMES: GameConfig[] = [
     id: "topconnectfour",
     displayName: "Topological Connect Four",
     description: "Connect four in a row on a board with exotic topology — torus, Möbius strip, Klein bottle, and more.",
-    maxPlayers: 4,
-    positionLabels: ["P1", "P2", "P3", "P4"],
+    maxPlayers: 8,
+    positionLabels: ["P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8"],
     SettingsPanel: TopConnectFourSettingsPanel,
     MatchComponent: TopConnectFourMatch,
     HistoryComponent: TopConnectFourHistory,
+    getActivePlayerCount: (settings) =>
+      typeof settings.max_players === "number" ? settings.max_players : 2,
   },
 ];
 

@@ -272,14 +272,13 @@ func (l *Lobby) handleSettingsAction(userId domain.PlayerId, data json.RawMessag
 		return
 	}
 	l.game.ApplySettings(data)
-	settingsPayload, err := json.Marshal(SettingsUpdatePayload{Settings: l.game.GetSettings()})
-	if err != nil {
-		slog.Error("failed to marshal settings update", "gameId", l.gameId)
-		return
+	newMax := int(l.game.GetMaxPlayers())
+	for position := range l.positionToPlayer {
+		if int(position) >= newMax {
+			delete(l.positionToPlayer, position)
+		}
 	}
-	l.broadcast(l.messageCount, domain.SettingsUpdateType, func(domain.PlayerId) json.RawMessage {
-		return settingsPayload
-	})
+	l.broadcastLobbyState()
 	l.messageCount++
 }
 
