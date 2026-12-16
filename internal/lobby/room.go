@@ -267,6 +267,10 @@ func (l *Lobby) handleLobbyAction(userId domain.PlayerId, payload json.RawMessag
 }
 
 func (l *Lobby) handleSettingsAction(userId domain.PlayerId, data json.RawMessage) {
+	if userId != l.hostId {
+		l.sendErrorToUser(userId, l.messageCount, "only the host can change settings")
+		return
+	}
 	if err := l.game.ValidateSettings(data); err != nil {
 		l.sendErrorToUser(userId, l.messageCount, fmt.Sprintf("invalid settings: %s", err.Error()))
 		return
