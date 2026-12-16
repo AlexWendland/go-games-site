@@ -10,6 +10,18 @@ const PLAYER_COLORS = [
   "bg-red-300 text-white",
 ] as const;
 
+// Lighter shades of each player colour used to highlight the winning line.
+const PLAYER_WIN_COLORS = [
+  "bg-purple-200 text-black",
+  "bg-gold-100 text-black",
+  "bg-red-200 text-black",
+  "bg-yellow-100 text-black",
+  "bg-green-200 text-black",
+  "bg-purple-100 text-black",
+  "bg-gold-200 text-black",
+  "bg-red-100 text-black",
+] as const;
+
 const PLAYER_SYMBOLS = ["●", "■", "▲", "★", "◆", "✚", "♦", "♥"] as const;
 
 type SquareProps = {
@@ -37,17 +49,19 @@ export function Square({
   onMouseEnter,
   onMouseLeave,
 }: SquareProps) {
+  const playerColorClass = player !== null ? PLAYER_COLORS[player % PLAYER_COLORS.length] : null;
+  const winColorClass = player !== null ? PLAYER_WIN_COLORS[player % PLAYER_WIN_COLORS.length] : null;
+  const activeColorClass = isWinning ? winColorClass : playerColorClass;
+
   let bg = "metal-panel";
-  if (player !== null) {
-    bg = isWinning ? "bg-yellow-400" : PLAYER_COLORS[player % PLAYER_COLORS.length].split(" ")[0];
+  if (activeColorClass !== null) {
+    bg = activeColorClass.split(" ")[0];
   } else if (isHovered && isAvailable) {
     bg = "bg-purple-900";
-  } else if (isAvailable) {
-    bg = "metal-panel";
   }
 
-  const textColor = player !== null
-    ? (isWinning ? "text-black" : PLAYER_COLORS[player % PLAYER_COLORS.length].split(" ")[1])
+  const textColor = activeColorClass !== null
+    ? activeColorClass.split(" ")[1]
     : "text-transparent";
 
   return (
@@ -59,7 +73,7 @@ export function Square({
       className={`
         w-full aspect-square flex items-center justify-center
         border border-[#585858] select-none
-        text-sm font-bold transition-colors
+        text-2xl font-bold transition-colors
         ${bg} ${textColor}
         disabled:cursor-not-allowed
       `}
