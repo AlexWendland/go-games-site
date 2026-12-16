@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { MatchComponentProps } from "../types";
 import { Board } from "./components/Board";
 import { PlayerCard } from "../../components/match/PlayerCard";
