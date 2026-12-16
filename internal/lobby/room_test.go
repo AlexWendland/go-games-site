@@ -715,24 +715,69 @@ func Test_handleSettingsAction(t *testing.T) {
 					if err := json.Unmarshal(msg, &update); err != nil {
 						t.Fatalf("could not unmarshal GameUpdate: %v", err)
 					}
-					if update.MessageType != domain.SettingsUpdateType {
-						t.Errorf("MessageType = %s, want %s", update.MessageType, domain.SettingsUpdateType)
+					if update.MessageType != domain.LobbyUpdateType {
+						t.Errorf("MessageType = %s, want %s", update.MessageType, domain.LobbyUpdateType)
 					}
 					if update.SequenceNumber != 0 {
 						t.Errorf("SequenceNumber = %d, want 0", update.SequenceNumber)
 					}
-					var payload SettingsUpdatePayload
+					var payload LobbyUpdatePayload
 					if err := json.Unmarshal(update.Payload, &payload); err != nil {
-						t.Fatalf("could not unmarshal SettingsUpdatePayload: %v", err)
+						t.Fatalf("could not unmarshal LobbyUpdatePayload: %v", err)
 					}
 					if string(payload.Settings) != string(settings) {
 						t.Errorf("settings = %s, want %s", payload.Settings, settings)
 					}
 				default:
-					t.Error("expected settings broadcast on channel, got none")
+					t.Error("expected lobby broadcast on channel, got none")
 				}
 			}
 		})
+	}
+}
+
+func Test_handleSettingsAction_ejectsPlayersOutOfRange(t *testing.T) {
+	maxPlayers := domain.PlayerPositionNumber(2)
+	l := makeLobbyLobby(nil, 4)
+	l.game = GameSettingsStub{
+		getMaxPlayers:    func() domain.PlayerPositionNumber { return maxPlayers },
+		validateSettings: func(_ json.RawMessage) error { return nil },
+		applySettings: func(_ json.RawMessage) {
+			maxPlayers = 2
+		},
+		getSettings: func() json.RawMessage { return json.RawMessage(`{}`) },
+	}
+	l.positionToPlayer[0] = Player1
+	l.positionToPlayer[1] = Player2
+	l.positionToPlayer[2] = domain.PlayerId{UserId: "Player3"}
+	l.positionToPlayer[3] = domain.PlayerId{UserId: "Player4"}
+	ch, _ := l.AddSubscriber(Player1)
+
+	l.handleLobbyAction(Player1, json.RawMessage(`{"action":"settings","data":{}}`))
+
+	if _, ok := l.positionToPlayer[2]; ok {
+		t.Error("player in position 2 should have been ejected")
+	}
+	if _, ok := l.positionToPlayer[3]; ok {
+		t.Error("player in position 3 should have been ejected")
+	}
+	if _, ok := l.positionToPlayer[0]; !ok {
+		t.Error("player in position 0 should not have been ejected")
+	}
+	if _, ok := l.positionToPlayer[1]; !ok {
+		t.Error("player in position 1 should not have been ejected")
+	}
+	select {
+	case msg := <-ch:
+		var update GameUpdate
+		if err := json.Unmarshal(msg, &update); err != nil {
+			t.Fatalf("could not unmarshal GameUpdate: %v", err)
+		}
+		if update.MessageType != domain.LobbyUpdateType {
+			t.Errorf("MessageType = %s, want %s", update.MessageType, domain.LobbyUpdateType)
+		}
+	default:
+		t.Error("expected lobby broadcast on channel, got none")
 	}
 }
 
