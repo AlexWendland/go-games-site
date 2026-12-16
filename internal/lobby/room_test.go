@@ -656,17 +656,25 @@ func Test_handleStartAction(t *testing.T) {
 func Test_handleSettingsAction(t *testing.T) {
 	tests := []struct {
 		name        string
+		caller      domain.PlayerId
 		validateErr error
 		wantApplied bool
 		wantErrMsg  string
 	}{
 		{
+			name:       "non-host cannot change settings",
+			caller:     Player2,
+			wantErrMsg: "only the host can change settings",
+		},
+		{
 			name:        "validation failure sends error to user",
+			caller:      Player1,
 			validateErr: errors.New("bad size"),
 			wantErrMsg:  "invalid settings: bad size",
 		},
 		{
 			name:        "success applies and broadcasts settings",
+			caller:      Player1,
 			wantApplied: true,
 		},
 	}
@@ -675,6 +683,7 @@ func Test_handleSettingsAction(t *testing.T) {
 			settings := json.RawMessage(`{"size":19}`)
 			applied := false
 			l := makeLobbyLobby(nil, 2)
+			l.hostId = Player1
 			l.game = GameSettingsStub{
 				getMaxPlayers:    func() domain.PlayerPositionNumber { return 2 },
 				validateSettings: func(_ json.RawMessage) error { return tt.validateErr },
@@ -682,15 +691,20 @@ func Test_handleSettingsAction(t *testing.T) {
 				getSettings:      func() json.RawMessage { return settings },
 			}
 			ch, _ := l.AddSubscriber(Player1)
+			ch2, _ := l.AddSubscriber(Player2)
 
-			l.handleLobbyAction(Player1, json.RawMessage(`{"action":"settings","data":{"size":19}}`))
+			l.handleLobbyAction(tt.caller, json.RawMessage(`{"action":"settings","data":{"size":19}}`))
 
 			if applied != tt.wantApplied {
 				t.Errorf("applied = %v, want %v", applied, tt.wantApplied)
 			}
+			callerCh := ch
+			if tt.caller == Player2 {
+				callerCh = ch2
+			}
 			if tt.wantErrMsg != "" {
 				select {
-				case msg := <-ch:
+				case msg := <-callerCh:
 					var update GameUpdate
 					if err := json.Unmarshal(msg, &update); err != nil {
 						t.Fatalf("could not unmarshal GameUpdate: %v", err)
@@ -737,8 +751,9 @@ func Test_handleSettingsAction(t *testing.T) {
 }
 
 func Test_handleSettingsAction_ejectsPlayersOutOfRange(t *testing.T) {
-	maxPlayers := domain.PlayerPositionNumber(2)
+	maxPlayers := domain.PlayerPositionNumber(4)
 	l := makeLobbyLobby(nil, 4)
+	l.hostId = Player1
 	l.game = GameSettingsStub{
 		getMaxPlayers:    func() domain.PlayerPositionNumber { return maxPlayers },
 		validateSettings: func(_ json.RawMessage) error { return nil },
