@@ -46,12 +46,12 @@ test:
 # Generate coverage.out and print total coverage
 coverage:
 	go test -coverprofile=coverage.out ./...
-	@go tool cover -func=coverage.out | grep total
+	@go tool cover -func=coverage.out | grep "^total:"
 
 # Fail if total coverage is below the value in .coverage-baseline
 coverage-check:
 	go test -coverprofile=coverage.out ./...
-	@COVERAGE=$$(go tool cover -func=coverage.out | grep total | awk '{gsub(/%/, "", $$3); print $$3}'); \
+	@COVERAGE=$$(go tool cover -func=coverage.out | grep "^total:" | awk '{gsub(/%/, "", $$3); print $$3}'); \
 	BASELINE=$$(cat .coverage-baseline); \
 	echo "Coverage: $${COVERAGE}%  Baseline: $${BASELINE}%"; \
 	awk "BEGIN { exit ($${COVERAGE} + 0.05 < $${BASELINE}) ? 1 : 0 }" || \
