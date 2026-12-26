@@ -156,6 +156,7 @@ export function TopConnectFourMatch({ matchId, myPosition: propPosition, positio
             isActive={!isHistoryMode && state?.status === "open" && currentPlayer === i}
             isCurrentUser={myPosition === i}
             connected={connectedPositions.includes(i)}
+            showConnected={!isHistoryMode}
             secondsLeft={0}
             maxSeconds={0}
           />
@@ -177,7 +178,7 @@ export function TopConnectFourMatch({ matchId, myPosition: propPosition, positio
           boardSize={boardSize}
           numPlayers={numPlayers}
           geometry={geometry}
-          winningLine={state.winner >= 0 ? state.winning_line : []}
+          winningLine={state.winner >= 0 && !isHistoryMode ? state.winning_line : []}
           availableMoves={isHistoryMode ? [] : state.available_moves}
           currentViewedMove={displayedMove}
           currentPlayer={isHistoryMode ? null : currentPlayer}
