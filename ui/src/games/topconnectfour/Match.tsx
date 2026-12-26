@@ -168,13 +168,13 @@ export function TopConnectFourMatch({ matchId, myPosition: propPosition, positio
           <button
             onClick={() => { setPinnedToLive(false); setManualViewedMove(0); }}
             disabled={displayedMove === 0}
-            className="w-8 h-8 flex items-center justify-center metal-panel border border-[#585858] text-gray-300 hover:text-white disabled:opacity-30"
+            className="w-11 h-11 flex items-center justify-center metal-panel border border-[#585858] text-gray-300 hover:text-white disabled:opacity-30"
             aria-label="First move"
           >⏮</button>
           <button
             onClick={() => { setPinnedToLive(false); setManualViewedMove(Math.max(0, displayedMove - 1)); }}
             disabled={displayedMove === 0}
-            className="w-8 h-8 flex items-center justify-center metal-panel border border-[#585858] text-gray-300 hover:text-white disabled:opacity-30"
+            className="w-11 h-11 flex items-center justify-center metal-panel border border-[#585858] text-gray-300 hover:text-white disabled:opacity-30"
             aria-label="Previous move"
           >◀</button>
           <span className="flex-1 text-center text-sm text-gray-300">
@@ -183,13 +183,13 @@ export function TopConnectFourMatch({ matchId, myPosition: propPosition, positio
           <button
             onClick={() => { setPinnedToLive(false); setManualViewedMove(Math.min(currentMove, displayedMove + 1)); }}
             disabled={displayedMove === currentMove}
-            className="w-8 h-8 flex items-center justify-center metal-panel border border-[#585858] text-gray-300 hover:text-white disabled:opacity-30"
+            className="w-11 h-11 flex items-center justify-center metal-panel border border-[#585858] text-gray-300 hover:text-white disabled:opacity-30"
             aria-label="Next move"
           >▶</button>
           <button
             onClick={() => setPinnedToLive(true)}
             disabled={pinnedToLive}
-            className="w-8 h-8 flex items-center justify-center metal-panel border border-[#585858] text-gray-300 hover:text-white disabled:opacity-30"
+            className="w-11 h-11 flex items-center justify-center metal-panel border border-[#585858] text-gray-300 hover:text-white disabled:opacity-30"
             aria-label="Last move (live)"
           >⏭</button>
         </div>
