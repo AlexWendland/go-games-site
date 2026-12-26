@@ -33,13 +33,13 @@ Environment variables are read at start time and processed by `/internal/config/
 
 ## Developer notes
 
-When setting up the repo you will want to run:
+When setting up the repo, run:
 
 ```
-git update-index --assume-unchanged ui/dist/.gitkeep
+make setup
 ```
 
-This will leave the .gitkeep file untracked as make will delete it upon clean.
+This installs the code generators (`sqlc`, `oapi-codegen`) and marks `ui/dist/.gitkeep` as assume-unchanged, as the UI build deletes it.
 
 ## Game flow
 

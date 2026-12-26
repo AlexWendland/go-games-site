@@ -1,6 +1,12 @@
 .DEFAULT_GOAL := build
 
-.PHONY: fmt vet lint test coverage coverage-check build run clean ui-build ui-dev ui-check generate run-ui-backend run-ui-frontend docker-build
+# One-off developer setup: install code generators at the versions used for the committed generated code
+setup:
+	go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
+	go install github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.8.0
+	git update-index --assume-unchanged ui/dist/.gitkeep
+
+.PHONY: setup fmt vet lint test coverage coverage-check build run clean ui-build ui-dev ui-check generate run-ui-backend run-ui-frontend docker-build
 
 # Frontend
 ui-build:
