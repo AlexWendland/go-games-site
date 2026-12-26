@@ -6,7 +6,7 @@ setup:
 	go install github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.8.0
 	git update-index --assume-unchanged ui/dist/.gitkeep
 
-.PHONY: setup fmt vet lint test coverage coverage-check build run clean ui-build ui-dev ui-check generate run-ui-backend run-ui-frontend docker-build
+.PHONY: setup fmt vet lint test coverage coverage-check build run clean ui-build ui-dev ui-check ui-test generate run-ui-backend run-ui-frontend docker-build
 
 # Frontend
 ui-build:
@@ -16,6 +16,10 @@ ui-build:
 ui-check:
 	cd ui && npx tsc --noEmit
 	cd ui && npm run lint
+
+# Run the frontend unit and component tests
+ui-test:
+	cd ui && npm test
 
 #   Run backend only, expecting frontend on :5173 (ui-dev mode)
 run-ui-backend: build
