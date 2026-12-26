@@ -106,7 +106,7 @@ describe("statusText", () => {
     { name: "won game names the winner", state: wonGame, displayedMove: 7, positionNames: names, want: "Ann wins!" },
     { name: "drawn game", state: drawnGame, displayedMove: 36, positionNames: names, want: "Draw!" },
     { name: "earlier move of an open game", state: openGame, displayedMove: 1, positionNames: names, want: "Viewing move 1 of 3" },
-    { name: "earlier move of a won game", state: wonGame, displayedMove: 6, positionNames: names, want: "Ann wins!" },
+    { name: "earlier move of a won game", state: wonGame, displayedMove: 6, positionNames: names, want: "Viewing move 6 of 7" },
     { name: "missing name falls back to position", state: openGame, displayedMove: 3, positionNames: {}, want: "Player 2's turn" },
   ];
 
