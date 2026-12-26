@@ -3,19 +3,8 @@ import type { MatchComponentProps } from "../types";
 import { Board } from "./components/Board";
 import { PlayerCard } from "../../components/match/PlayerCard";
 import { getWsUrl } from "../../api/client";
-
-type TopConnectFourState = {
-  board: number[][];
-  winner: number;      // -1 = no winner
-  winning_line: [number, number][];
-  available_moves: [number, number][];
-  current_move: number;
-  status: string;
-  board_size: number;
-  num_players: number;
-  geometry: string;
-  gravity: string;
-};
+import type { TopConnectFourState } from "./types";
+import { matchView, statusText } from "./matchView";
 
 type ServerMessage = {
   type: string;
@@ -118,24 +107,9 @@ export function TopConnectFourMatch({ matchId, myPosition: propPosition, positio
   const numPlayers = state?.num_players ?? 2;
   const geometry = state?.geometry ?? "torus";
   const currentMove = state?.current_move ?? 0;
-  const currentPlayer = state?.winner !== undefined && state.winner >= 0
-    ? null
-    : currentMove % numPlayers;
   // Derive displayedMove at render time: live tracking or manual scrub position.
   const displayedMove = pinnedToLive ? currentMove : (manualViewedMove ?? currentMove);
-  const isHistoryMode = displayedMove < currentMove;
-
-  function statusText() {
-    if (!state) return "Loading…";
-    if (state.winner >= 0) {
-      const name = positionNames[state.winner] ?? `Player ${state.winner + 1}`;
-      return `${name} wins!`;
-    }
-    if (state.available_moves.length === 0) return "Draw!";
-    if (isHistoryMode) return `Viewing move ${displayedMove} of ${currentMove}`;
-    const name = positionNames[currentMove % numPlayers] ?? `Player ${(currentMove % numPlayers) + 1}`;
-    return `${name}'s turn`;
-  }
+  const view = matchView(state, displayedMove);
 
   return (
     <div className="max-w-2xl mx-auto px-4 py-8">
@@ -153,10 +127,10 @@ export function TopConnectFourMatch({ matchId, myPosition: propPosition, positio
             key={i}
             label={`P${i + 1}`}
             name={positionNames[i] ?? `Player ${i + 1}`}
-            isActive={!isHistoryMode && state?.status === "open" && currentPlayer === i}
+            isActive={view.playerToMove === i}
             isCurrentUser={myPosition === i}
             connected={connectedPositions.includes(i)}
-            showConnected={!isHistoryMode}
+            showConnected={view.showConnected}
             secondsLeft={0}
             maxSeconds={0}
           />
@@ -165,8 +139,8 @@ export function TopConnectFourMatch({ matchId, myPosition: propPosition, positio
 
       {/* Status */}
       <div className="text-center text-lg font-semibold mb-4 text-carved">
-        {statusText()}
-        {!isHistoryMode && myPosition !== null && myPosition === currentPlayer && state?.status === "open"
+        {statusText(state, displayedMove, positionNames)}
+        {myPosition !== null && myPosition === view.playerToMove
           ? " — your move"
           : ""}
       </div>
@@ -178,10 +152,10 @@ export function TopConnectFourMatch({ matchId, myPosition: propPosition, positio
           boardSize={boardSize}
           numPlayers={numPlayers}
           geometry={geometry}
-          winningLine={state.winner >= 0 && !isHistoryMode ? state.winning_line : []}
-          availableMoves={isHistoryMode ? [] : state.available_moves}
+          winningLine={view.winningLine}
+          availableMoves={view.availableMoves}
           currentViewedMove={displayedMove}
-          currentPlayer={isHistoryMode ? null : currentPlayer}
+          currentPlayer={view.playerToMove}
           myPosition={myPosition}
           gameOver={state.status !== "open"}
           onMove={makeMove}
