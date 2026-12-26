@@ -38,9 +38,9 @@ export function statusText(
   positionNames: Record<number, string>,
 ): string {
   if (state === null) return "Loading…";
+  if (displayedMove < state.current_move) return `Viewing move ${displayedMove} of ${state.current_move}`;
   const nameOf = (position: number) => positionNames[position] ?? `Player ${position + 1}`;
   if (state.winner >= 0) return `${nameOf(state.winner)} wins!`;
   if (state.available_moves.length === 0) return "Draw!";
-  if (displayedMove < state.current_move) return `Viewing move ${displayedMove} of ${state.current_move}`;
   return `${nameOf(state.current_move % state.num_players)}'s turn`;
 }
