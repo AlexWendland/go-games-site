@@ -79,7 +79,7 @@ export function Square({
       `}
       aria-label={
         player !== null
-          ? `Player ${player + 1} at row ${row + 1}, column ${col + 1}`
+          ? `Player ${player + 1} at row ${row + 1}, column ${col + 1}${isWinning ? " — winning" : ""}`
           : `Row ${row + 1}, column ${col + 1}${isAvailable ? " — available" : ""}`
       }
     >

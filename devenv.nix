@@ -51,5 +51,13 @@
       pass_filenames = false;
       files = "\\.(ts|tsx)$";
     };
+
+    ui-test = {
+      enable = true;
+      name = "Frontend tests";
+      entry = "bash -c 'cd ui && npm test'";
+      pass_filenames = false;
+      files = "\\.(ts|tsx)$";
+    };
   };
 }
