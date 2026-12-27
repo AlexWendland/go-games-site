@@ -2,6 +2,7 @@ package ultimate
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -253,7 +254,7 @@ func TestHandleTimedEvent_perMove_makesRandomMove(t *testing.T) {
 	scheduler := newSchedulerStub()
 	game.Initialize(scheduler)
 
-	if err := game.HandleTimedEvent("turn_0"); err != nil {
+	if err := game.HandleTimedEvent("turn-1"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -270,8 +271,8 @@ func TestHandleTimedEvent_perMove_staleTurnIgnored(t *testing.T) {
 	game, _ := NewGame(json.RawMessage(`{"time_control":"per_move","time_per_move":30,"total_time":300}`))
 	game.Initialize(newSchedulerStub())
 
-	// turn_1 is stale — it's player 0's turn (move_number = 0)
-	if err := game.HandleTimedEvent("turn_1"); err == nil {
+	// turn-0 is stale — the first turn's timer is turn-1
+	if err := game.HandleTimedEvent("turn-0"); err == nil {
 		t.Error("expected error for stale timed event")
 	}
 }
@@ -296,11 +297,11 @@ func TestChessClock_timerHandoffOnMove(t *testing.T) {
 	for _, id := range scheduler.cancelled {
 		cancelled[id] = true
 	}
-	if !cancelled["turn_0"] {
-		t.Error("expected turn_0 to be cancelled after player 0 moves")
+	if !cancelled["turn-1"] {
+		t.Error("expected turn-1 to be cancelled after player 0 moves")
 	}
-	if _, ok := scheduler.scheduled["turn_1"]; !ok {
-		t.Error("expected turn_1 to be scheduled after player 0 moves")
+	if _, ok := scheduler.scheduled["turn-2"]; !ok {
+		t.Error("expected turn-2 to be scheduled after player 0 moves")
 	}
 	// Player 1's remaining budget is untouched; player 0's is at most the initial 300 s.
 	if s.RemainingTime[1] != 300 {
@@ -315,7 +316,7 @@ func TestHandleTimedEvent_chessClock_opponentWins(t *testing.T) {
 	game, _ := NewGame(json.RawMessage(`{"time_control":"chess_clock","time_per_move":30,"total_time":300}`))
 	game.Initialize(newSchedulerStub())
 
-	if err := game.HandleTimedEvent("turn_0"); err != nil {
+	if err := game.HandleTimedEvent("turn-1"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -343,7 +344,89 @@ func TestSetGameState_roundtrip(t *testing.T) {
 	fresh, _ := NewGame(nil)
 	fresh.SetGameState(saved)
 
-	if string(fresh.GetPublicState()) != string(game.GetPublicState()) {
-		t.Error("state round-trip produced different public state")
+	if string(fresh.GetSaveState()) != string(saved) {
+		t.Error("state round-trip produced different saved state")
+	}
+}
+
+func TestServerClockOnlyInClientState(t *testing.T) {
+	tests := []struct {
+		name           string
+		state          func(game *Game) json.RawMessage
+		wantServerTime bool
+	}{
+		{name: "public state carries the deadline and server clock", state: (*Game).GetPublicState, wantServerTime: true},
+		{name: "player state carries the deadline and server clock", state: func(game *Game) json.RawMessage { return game.GetPlayerState(0) }, wantServerTime: true},
+		{name: "saved state leaves them out", state: (*Game).GetSaveState, wantServerTime: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			game, _ := NewGame(nil)
+			game.Initialize(newSchedulerStub())
+			before := time.Now().Unix()
+
+			var fields map[string]any
+			_ = json.Unmarshal(tc.state(game), &fields)
+
+			if _, hasDeadline := fields["turn_deadline_unix"]; hasDeadline != tc.wantServerTime {
+				t.Errorf("has turn_deadline_unix = %v, want %v", hasDeadline, tc.wantServerTime)
+			}
+			serverNow, hasServerTime := fields["server_now_unix"].(float64)
+			if hasServerTime != tc.wantServerTime {
+				t.Fatalf("has server_now_unix = %v, want %v", hasServerTime, tc.wantServerTime)
+			}
+			if hasServerTime && (int64(serverNow) < before || int64(serverNow) > time.Now().Unix()) {
+				t.Errorf("server_now_unix = %d, want the current time", int64(serverNow))
+			}
+		})
+	}
+}
+
+func TestRollbackKeepsATimerForTheRestoredTurn(t *testing.T) {
+	tests := []struct {
+		name     string
+		settings string
+	}{
+		{name: "per move", settings: `{"time_control":"per_move","time_per_move":30,"total_time":300}`},
+		{name: "chess clock", settings: `{"time_control":"chess_clock","time_per_move":30,"total_time":300}`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			game, _ := NewGame(json.RawMessage(tc.settings))
+			game.Initialize(newSchedulerStub())
+			checkpoint := game.GetSaveState()
+			moveJSON, _ := json.Marshal(moveData{Position: 40})
+			if err := game.MakeMove(0, moveJSON); err != nil {
+				t.Fatalf("move: %v", err)
+			}
+
+			game.SetGameState(checkpoint)
+
+			if err := game.HandleTimedEvent("turn-3"); err != nil {
+				t.Errorf("the timer started by the rollback was rejected: %v", err)
+			}
+		})
+	}
+}
+
+func TestChessClockRestoreOutOfTimeLosesThroughTimeout(t *testing.T) {
+	game, _ := NewGame(json.RawMessage(`{"time_control":"chess_clock","time_per_move":30,"total_time":300}`))
+	scheduler := newSchedulerStub()
+	game.Initialize(scheduler)
+	outOfTime := json.RawMessage(`{"moves":[` + strings.Repeat("null,", 80) + `null],"sectors_owned":[null,null,null,null,null,null,null,null,null],` +
+		`"winning_line":[],"move_number":0,"status":"open","remaining_time":[0,300]}`)
+
+	game.SetGameState(outOfTime)
+	statusAfterRestore := game.GetGameStatus()
+	err := game.HandleTimedEvent("turn-2")
+
+	if statusAfterRestore != domain.OpenGameStatus {
+		t.Errorf("status after restore = %s, want open until the timeout is handled", statusAfterRestore)
+	}
+	if scheduler.scheduled["turn-2"] != 0 {
+		t.Errorf("timer for the out-of-time player = %v, want an immediate timeout", scheduler.scheduled["turn-2"])
+	}
+	if err != nil || game.GetGameStatus() != domain.FinishedGameStatus || *game.state.Winner != 1 {
+		t.Errorf("after the timeout: error %v, status %s, want player 1 to win", err, game.GetGameStatus())
 	}
 }
