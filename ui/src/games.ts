@@ -26,6 +26,9 @@ import { UltimateSettingsPanel } from "./games/ultimate/SettingsPanel";
 import { TopConnectFourSettingsPanel } from "./games/topconnectfour/SettingsPanel";
 import { TopConnectFourMatch } from "./games/topconnectfour/Match";
 import { TopConnectFourHistory } from "./games/topconnectfour/History";
+import { WizardSettingsPanel } from "./games/wizard/SettingsPanel";
+import { WizardMatch } from "./games/wizard/Match";
+import { WizardHistory } from "./games/wizard/History";
 
 export const GAMES: GameConfig[] = [
   {
@@ -59,6 +62,18 @@ export const GAMES: GameConfig[] = [
     HistoryComponent: TopConnectFourHistory,
     getActivePlayerCount: (settings) =>
       typeof settings.max_players === "number" ? settings.max_players : 2,
+  },
+  {
+    id: "wizard",
+    displayName: "Wizard",
+    description: "Trick-taking card game. Bid the exact number of tricks you'll win each round.",
+    maxPlayers: 6,
+    positionLabels: ["P1", "P2", "P3", "P4", "P5", "P6"],
+    SettingsPanel: WizardSettingsPanel,
+    MatchComponent: WizardMatch,
+    HistoryComponent: WizardHistory,
+    getActivePlayerCount: (settings) =>
+      typeof settings.max_players === "number" ? settings.max_players : 4,
   },
 ];
 
