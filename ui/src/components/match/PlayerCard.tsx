@@ -57,7 +57,7 @@ export function PlayerCard({
       </div>
       {displayTimer && (
         <div className="mt-2">
-          <div className="flex justify-between text-xs text-gray-400 mb-1">
+          <div className="flex justify-between text-xs text-gray-300 mb-1">
             <span>Time remaining</span>
             <span>{secondsLeft}s</span>
           </div>
