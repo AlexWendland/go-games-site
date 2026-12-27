@@ -4,6 +4,7 @@
   packages = [
     pkgs.go-tools
     pkgs.golangci-lint
+    pkgs.govulncheck
     pkgs.fd # For import sorting
     pkgs.gnumake
   ];
