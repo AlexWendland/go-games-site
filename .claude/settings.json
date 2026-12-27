@@ -1,0 +1,36 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(make test)",
+      "Bash(make ui-test)",
+      "Bash(make ui-check)",
+      "Bash(make coverage)",
+      "Bash(make coverage-check)",
+      "Bash(go build *)",
+      "Bash(go test *)",
+      "Bash(go vet *)",
+      "Bash(golangci-lint run *)",
+      "Bash(prek run *)",
+      "Bash(cd ui && npm test)",
+      "Bash(cd ui && npx tsc --noEmit)",
+      "Bash(cd ui && npx vitest run *)"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -c 'import json, sys; print(json.load(sys.stdin).get(\"tool_input\", {}).get(\"file_path\", \"\"))' | grep '\\.go$' | xargs -r goimports -w"
+          }
+        ]
+      }
+    ]
+  },
+  "enabledPlugins": {
+    "gopls-lsp@claude-plugins-official": true,
+    "typescript-lsp@claude-plugins-official": true
+  }
+}
