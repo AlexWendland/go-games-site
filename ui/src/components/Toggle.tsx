@@ -6,36 +6,28 @@ export type ToggleProps<T extends string> = {
 };
 
 /**
- * A two- (or more) option toggle where the selected option sits flat on the
- * surface and unselected options appear as raised physical buttons.
+ * A two- (or more) option toggle where the selected option sits pressed into the
+ * surface and unselected options appear as raised metal buttons.
  */
 export function Toggle<T extends string>({ options, value, format, onChange }: ToggleProps<T>) {
   return (
-    <div className="flex gap-3 items-end">
+    <div className="flex flex-wrap justify-end gap-2">
       {options.map((option) => {
         const isSelected = value === option;
         return (
           <button
             key={option}
+            type="button"
             onClick={() => onChange?.(option)}
             disabled={!onChange}
+            aria-pressed={isSelected}
             className={[
-              "px-3 py-[3px] text-xs font-medium select-none",
-              onChange && !isSelected ? "cursor-pointer" : "cursor-default",
-            ]
-              .filter(Boolean)
-              .join(" ")}
-            style={{
-              color: isSelected ? "white" : "#9ca3af",
-              background: isSelected ? "transparent" : "rgba(255,255,255,0.06)",
-              border: `1px solid ${isSelected ? "transparent" : "#707070"}`,
-              boxShadow: isSelected
-                ? "none"
-                : "0 3px 0 rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.08)",
-              transform: isSelected ? "translateY(3px)" : "translateY(0)",
-              transition:
-                "transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease, color 180ms ease, background 180ms ease",
-            }}
+              "min-h-11 min-w-11 px-3 text-xs font-medium select-none border transition-transform duration-150",
+              isSelected
+                ? "bg-purple-900 border-purple-600 text-white translate-y-[3px]"
+                : "metal-panel border-[#707070] text-gray-300",
+              onChange && !isSelected ? "cursor-pointer active:translate-y-[3px]" : "cursor-default",
+            ].join(" ")}
           >
             {format(option)}
           </button>

@@ -68,8 +68,9 @@ export function Dial<T extends string | number>({
         {!readOnly && (
           <button
             onClick={() => step(-1)}
+            aria-label={`Decrease ${label}`}
             disabled={displayIndex === 0 || animating}
-            className="text-gray-400 hover:text-white disabled:opacity-20 disabled:cursor-not-allowed w-6 text-center transition-colors"
+            className="text-gray-300 hover:text-white active:text-white disabled:opacity-20 disabled:cursor-not-allowed min-w-11 min-h-11 text-center transition-colors"
           >
             ◀
           </button>
@@ -132,8 +133,9 @@ export function Dial<T extends string | number>({
         {!readOnly && (
           <button
             onClick={() => step(1)}
+            aria-label={`Increase ${label}`}
             disabled={displayIndex === options.length - 1 || animating}
-            className="text-gray-400 hover:text-white disabled:opacity-20 disabled:cursor-not-allowed w-6 text-center transition-colors"
+            className="text-gray-300 hover:text-white active:text-white disabled:opacity-20 disabled:cursor-not-allowed min-w-11 min-h-11 text-center transition-colors"
           >
             ▶
           </button>
