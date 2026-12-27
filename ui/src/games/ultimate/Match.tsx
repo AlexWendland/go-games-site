@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MatchComponentProps } from "../types";
 import { UltimateBoard } from "./components/Board";
-import { statusText } from "./components/utils";
+import { statusText, turnSecondsLeft } from "./components/utils";
 import type { UltimateState } from "./components/utils";
 import { PlayerCard } from "../../components/match/PlayerCard";
 import { getWsUrl } from "../../api/client";
+import { serverClockOffset } from "../../components/match/serverClock";
+import { useServerNow } from "../../components/match/useServerNow";
 
 type ServerMessage = {
   type: string;
@@ -20,6 +22,7 @@ function useMatchWebSocket(matchId: string) {
   const [connected, setConnected] = useState(false);
   const [connectedPositions, setConnectedPositions] = useState<number[]>([]);
   const [serverPosition, setServerPosition] = useState<number | null>(null);
+  const [clockOffset, setClockOffset] = useState(0);
   const wsRef = useRef<WebSocket | null>(null);
 
   useEffect(() => {
@@ -55,7 +58,9 @@ function useMatchWebSocket(matchId: string) {
           setConnectedPositions(message.connected_positions);
         }
         if (message.type === "state") {
-          setGameState(message.payload as UltimateState);
+          const payload = message.payload as UltimateState;
+          setGameState(payload);
+          setClockOffset(serverClockOffset(payload.server_now_unix, Math.floor(Date.now() / 1000)));
           setWsError(null);
           if (message.player_position != null) {
             setServerPosition(message.player_position);
@@ -81,7 +86,7 @@ function useMatchWebSocket(matchId: string) {
     }
   }, []);
 
-  return { gameState, wsError, connected, connectedPositions, serverPosition, makeMove };
+  return { gameState, wsError, connected, connectedPositions, serverPosition, clockOffset, makeMove };
 }
 
 // ── Match page ─────────────────────────────────────────────────────────────
@@ -92,7 +97,7 @@ export function UltimateMatch({
   positionNames,
   settings,
 }: MatchComponentProps) {
-  const { gameState, wsError, connected, connectedPositions, serverPosition, makeMove } =
+  const { gameState, wsError, connected, connectedPositions, serverPosition, clockOffset, makeMove } =
     useMatchWebSocket(matchId);
   const myPosition = propPosition ?? serverPosition;
 
@@ -101,35 +106,8 @@ export function UltimateMatch({
   const totalTime = (settings.total_time as number | undefined) ?? 300;
   const isChessClock = timeControl === "chess_clock";
 
-  const [secondsLeft, setSecondsLeft] = useState<[number, number]>([0, 0]);
-
-  useEffect(() => {
-    if (!gameState || gameState.status !== "open") {
-      setSecondsLeft([0, 0]); // eslint-disable-line react/set-state-in-effect -- resetting the timer synchronously when game state changes; correct before the interval is set up
-      return;
-    }
-    const updateTimer = () => {
-      const now = Math.floor(Date.now() / 1000);
-      const activePlayer = gameState.move_number % 2;
-      if (isChessClock) {
-        const activeLeft = gameState.turn_deadline_unix > 0
-          ? Math.max(0, gameState.turn_deadline_unix - now)
-          : gameState.remaining_time[activePlayer];
-        const inactiveLeft = gameState.remaining_time[1 - activePlayer];
-        setSecondsLeft(
-          activePlayer === 0 ? [activeLeft, inactiveLeft] : [inactiveLeft, activeLeft],
-        );
-      } else {
-        const left = gameState.turn_deadline_unix > 0
-          ? Math.max(0, gameState.turn_deadline_unix - now)
-          : 0;
-        setSecondsLeft(activePlayer === 0 ? [left, 0] : [0, left]);
-      }
-    };
-    updateTimer();
-    const interval = setInterval(updateTimer, 1000);
-    return () => clearInterval(interval);
-  }, [gameState, timeControl, isChessClock]);
+  const serverNowUnix = useServerNow(clockOffset, gameState?.status === "open");
+  const secondsLeft = gameState ? turnSecondsLeft(gameState, serverNowUnix, isChessClock) : [0, 0];
 
   if (!connected && !gameState) {
     return (

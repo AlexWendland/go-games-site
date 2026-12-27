@@ -5,6 +5,8 @@ import { findWinningLine, statusText } from "./components/utils";
 import type { TicTacToeState } from "./components/utils";
 import { PlayerCard } from "../../components/match/PlayerCard";
 import { getWsUrl } from "../../api/client";
+import { secondsRemaining, serverClockOffset } from "../../components/match/serverClock";
+import { useServerNow } from "../../components/match/useServerNow";
 
 type ServerMessage = {
   type: string;
@@ -20,6 +22,7 @@ function useMatchWebSocket(matchId: string) {
   const [connected, setConnected] = useState(false);
   const [connectedPositions, setConnectedPositions] = useState<number[]>([]);
   const [serverPosition, setServerPosition] = useState<number | null>(null);
+  const [clockOffset, setClockOffset] = useState(0);
   const wsRef = useRef<WebSocket | null>(null);
 
   useEffect(() => {
@@ -55,7 +58,9 @@ function useMatchWebSocket(matchId: string) {
           setConnectedPositions(message.connected_positions);
         }
         if (message.type === "state") {
-          setGameState(message.payload as TicTacToeState);
+          const payload = message.payload as TicTacToeState;
+          setGameState(payload);
+          setClockOffset(serverClockOffset(payload.server_now_unix, Math.floor(Date.now() / 1000)));
           setWsError(null);
           if (message.player_position != null) {
             setServerPosition(message.player_position);
@@ -86,27 +91,17 @@ function useMatchWebSocket(matchId: string) {
     [],
   );
 
-  return { gameState, wsError, connected, connectedPositions, serverPosition, makeMove };
+  return { gameState, wsError, connected, connectedPositions, serverPosition, clockOffset, makeMove };
 }
 
 export function TicTacToeMatch({ matchId, myPosition: propPosition, positionNames, settings }: MatchComponentProps) {
-  const { gameState, wsError, connected, connectedPositions, serverPosition, makeMove } = useMatchWebSocket(matchId);
+  const { gameState, wsError, connected, connectedPositions, serverPosition, clockOffset, makeMove } = useMatchWebSocket(matchId);
   const myPosition = propPosition ?? serverPosition;
   const timePerMove = (settings.time_per_move as number | undefined) ?? 30;
 
-  const [secondsLeft, setSecondsLeft] = useState(0);
-  useEffect(() => {
-    if (!gameState || gameState.status !== "open" || !gameState.turn_deadline_unix) {
-      setSecondsLeft(0); // eslint-disable-line react/set-state-in-effect -- resetting the timer synchronously when game state changes; correct before the interval is set up
-      return;
-    }
-    const updateTimer = () => {
-      setSecondsLeft(Math.max(0, gameState.turn_deadline_unix - Math.floor(Date.now() / 1000)));
-    };
-    updateTimer();
-    const interval = setInterval(updateTimer, 1000);
-    return () => clearInterval(interval);
-  }, [gameState]);
+  const isOpen = gameState?.status === "open";
+  const serverNowUnix = useServerNow(clockOffset, isOpen);
+  const secondsLeft = isOpen ? secondsRemaining(gameState.turn_deadline_unix, serverNowUnix) : 0;
 
   if (!connected && !gameState) {
     return (
