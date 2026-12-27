@@ -74,52 +74,31 @@ func TestNewGame_randomStart(t *testing.T) {
 }
 
 func TestGame_Initialize(t *testing.T) {
-	t.Run("schedules timer for x when x starts", func(t *testing.T) {
-		g, _ := NewGame(xStartsSettings)
-		scheduler := newSchedulerStub()
+	tests := []struct {
+		name      string
+		settings  string
+		wantDelay time.Duration
+	}{
+		{name: "x starts", settings: `{"time_per_move":30,"starting_player":"x"}`, wantDelay: 30 * time.Second},
+		{name: "o starts with a longer limit", settings: `{"time_per_move":45,"starting_player":"o"}`, wantDelay: 45 * time.Second},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g, _ := NewGame(json.RawMessage(tt.settings))
+			scheduler := newSchedulerStub()
+			before := time.Now().Unix()
 
-		g.Initialize(scheduler)
+			g.Initialize(scheduler)
 
-		if _, ok := scheduler.scheduled["turn_0"]; !ok {
-			t.Error("expected turn_0 (x's timer) to be scheduled")
-		}
-	})
-
-	t.Run("schedules timer for o when o starts", func(t *testing.T) {
-		g, _ := NewGame(oStartsSettings)
-		scheduler := newSchedulerStub()
-
-		g.Initialize(scheduler)
-
-		if _, ok := scheduler.scheduled["turn_1"]; !ok {
-			t.Error("expected turn_1 (o's timer) to be scheduled")
-		}
-	})
-
-	t.Run("timer delay matches time_per_move setting", func(t *testing.T) {
-		g, _ := NewGame(json.RawMessage(`{"time_per_move":45,"starting_player":"x"}`))
-		scheduler := newSchedulerStub()
-
-		g.Initialize(scheduler)
-
-		if scheduler.scheduled["turn_0"] != 45*time.Second {
-			t.Errorf("delay = %v, want 45s", scheduler.scheduled["turn_0"])
-		}
-	})
-
-	t.Run("sets turn_deadline_unix approximately now plus time_per_move", func(t *testing.T) {
-		g, _ := NewGame(json.RawMessage(`{"time_per_move":30,"starting_player":"x"}`))
-		scheduler := newSchedulerStub()
-		before := time.Now().Unix()
-
-		g.Initialize(scheduler)
-
-		after := time.Now().Unix()
-		want := before + 30
-		if g.state.TurnDeadlineUnix < want || g.state.TurnDeadlineUnix > after+30 {
-			t.Errorf("TurnDeadlineUnix = %d, want ~%d", g.state.TurnDeadlineUnix, want)
-		}
-	})
+			if scheduler.scheduled["turn-1"] != tt.wantDelay {
+				t.Errorf("turn-1 delay = %v, want %v", scheduler.scheduled["turn-1"], tt.wantDelay)
+			}
+			wantDeadline := before + int64(tt.wantDelay.Seconds())
+			if deadline := g.clock.DeadlineUnix(); deadline < wantDeadline || deadline > wantDeadline+1 {
+				t.Errorf("deadline = %d, want about %d", deadline, wantDeadline)
+			}
+		})
+	}
 }
 
 func TestGame_MakeMove(t *testing.T) {
@@ -194,16 +173,14 @@ func TestGame_MakeMove_updatesTimers(t *testing.T) {
 	g, _ := NewGame(xStartsSettings)
 	scheduler := newSchedulerStub()
 	g.Initialize(scheduler)
-	// Clear initial schedule from Initialize
-	delete(scheduler.scheduled, "turn_0")
 
 	_ = g.MakeMove(0, json.RawMessage(`{"position":4}`))
 
-	if len(scheduler.cancelled) == 0 || scheduler.cancelled[len(scheduler.cancelled)-1] != "turn_0" {
-		t.Error("expected turn_0 (x's timer) to be cancelled after x moves")
+	if len(scheduler.cancelled) == 0 || scheduler.cancelled[len(scheduler.cancelled)-1] != "turn-1" {
+		t.Errorf("cancelled = %v, want the first turn's timer cancelled last", scheduler.cancelled)
 	}
-	if _, ok := scheduler.scheduled["turn_1"]; !ok {
-		t.Error("expected turn_1 (o's timer) to be scheduled after x moves")
+	if _, ok := scheduler.scheduled["turn-2"]; !ok {
+		t.Error("expected turn-2 (o's timer) to be scheduled after x moves")
 	}
 }
 
@@ -328,23 +305,23 @@ func TestGame_HandleTimedEvent(t *testing.T) {
 		wantErr bool
 	}{
 		{
-			name:    "x's timer fires when it is x's turn",
-			eventID: "turn_0",
+			name:    "current turn's timer fires",
+			eventID: "turn-1",
 		},
 		{
-			name:    "o's timer fires when it is o's turn",
+			name:    "timer for the turn after a restore fires",
 			setup:   json.RawMessage(`{"board":["x","","","","","","","",""],"current_player":"o","status":"open","winner":""}`),
-			eventID: "turn_1",
+			eventID: "turn-2",
 		},
 		{
-			name:    "stale timer fires for wrong player",
-			eventID: "turn_1",
+			name:    "stale timer from an earlier turn",
+			eventID: "turn-0",
 			wantErr: true,
 		},
 		{
 			name:    "timer fires on finished game",
 			setup:   json.RawMessage(`{"board":["x","x","x","o","o","","","",""],"current_player":"x","status":"finished","winner":"x"}`),
-			eventID: "turn_0",
+			eventID: "turn-1",
 			wantErr: true,
 		},
 		{
@@ -376,7 +353,7 @@ func TestGame_HandleTimedEvent_placesMarkOnBoard(t *testing.T) {
 	scheduler := newSchedulerStub()
 	g.Initialize(scheduler)
 
-	err := g.HandleTimedEvent("turn_0")
+	err := g.HandleTimedEvent("turn-1")
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -389,5 +366,45 @@ func TestGame_HandleTimedEvent_placesMarkOnBoard(t *testing.T) {
 	}
 	if occupied != 1 {
 		t.Errorf("expected 1 occupied cell after timeout move, got %d", occupied)
+	}
+}
+
+func TestGame_StateSentToClients(t *testing.T) {
+	tests := []struct {
+		name          string
+		state         func(game *Game) json.RawMessage
+		wantTimerInfo bool
+	}{
+		{name: "public state carries the deadline and server clock", state: (*Game).GetPublicState, wantTimerInfo: true},
+		{name: "saved state leaves them out", state: (*Game).GetSaveState, wantTimerInfo: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g, _ := NewGame(xStartsSettings)
+			g.Initialize(newSchedulerStub())
+
+			var fields map[string]any
+			_ = json.Unmarshal(tt.state(g), &fields)
+
+			_, hasDeadline := fields["turn_deadline_unix"]
+			_, hasServerTime := fields["server_now_unix"]
+			if hasDeadline != tt.wantTimerInfo || hasServerTime != tt.wantTimerInfo {
+				t.Errorf("deadline present %v, server time present %v, want both %v", hasDeadline, hasServerTime, tt.wantTimerInfo)
+			}
+		})
+	}
+}
+
+func TestGame_RollbackKeepsATimerForTheRestoredTurn(t *testing.T) {
+	g, _ := NewGame(xStartsSettings)
+	scheduler := newSchedulerStub()
+	g.Initialize(scheduler)
+	checkpoint := g.GetSaveState()
+	_ = g.MakeMove(0, json.RawMessage(`{"position":4}`))
+
+	g.SetGameState(checkpoint)
+
+	if err := g.HandleTimedEvent("turn-3"); err != nil {
+		t.Errorf("the timer started by the rollback was rejected: %v", err)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/AlexWendland/go-games-site/internal/domain"
+	"github.com/AlexWendland/go-games-site/internal/game/turnclock"
 )
 
 var winLines = [8][3]int{
@@ -20,17 +21,23 @@ var winLines = [8][3]int{
 // Encoding: a cell or sector entry is nil (not yet occupied) or a pointer to
 // the move-number when it was claimed. Player = move_number % 2 (0 = X, 1 = O).
 // RemainingTime tracks per-player seconds remaining (chess_clock mode only).
-// TurnDeadlineUnix is the Unix timestamp when the current player times out (0 = no timer).
 type gameState struct {
-	Moves            [81]*int `json:"moves"`
-	SectorToPlay     *int     `json:"sector_to_play"`
-	SectorsOwned     [9]*int  `json:"sectors_owned"`
-	Winner           *int     `json:"winner"`
-	WinningLine      []int    `json:"winning_line"`
-	MoveNumber       int      `json:"move_number"`
-	Status           string   `json:"status"`
-	TurnDeadlineUnix int64    `json:"turn_deadline_unix"`
-	RemainingTime    [2]int   `json:"remaining_time"`
+	Moves         [81]*int `json:"moves"`
+	SectorToPlay  *int     `json:"sector_to_play"`
+	SectorsOwned  [9]*int  `json:"sectors_owned"`
+	Winner        *int     `json:"winner"`
+	WinningLine   []int    `json:"winning_line"`
+	MoveNumber    int      `json:"move_number"`
+	Status        string   `json:"status"`
+	RemainingTime [2]int   `json:"remaining_time"`
+}
+
+// clientState is what players and spectators receive: the game state plus the move timer.
+// The server's clock is sent so clients can count down to the deadline even when their own clock is wrong.
+type clientState struct {
+	gameState
+	TurnDeadlineUnix int64 `json:"turn_deadline_unix"`
+	ServerNowUnix    int64 `json:"server_now_unix"`
 }
 
 type moveData struct {
@@ -44,7 +51,7 @@ type Game struct {
 	timeControl string
 	timePerMove int
 	totalTime   int
-	scheduler   domain.EventScheduler
+	clock       turnclock.Clock
 }
 
 func NewGame(settingsJSON json.RawMessage) (*Game, error) {
@@ -70,8 +77,9 @@ func NewGame(settingsJSON json.RawMessage) (*Game, error) {
 	}, nil
 }
 
+// Initialize starts the move timer; the match calls it once the game is running.
 func (g *Game) Initialize(scheduler domain.EventScheduler) {
-	g.scheduler = scheduler
+	g.clock.Attach(scheduler)
 	if g.state.Status == domain.OpenGameStatus {
 		g.startTurnTimer(g.state.MoveNumber % 2)
 	}
@@ -126,24 +134,18 @@ func (g *Game) MakeMove(playerPosition domain.PlayerPositionNumber, moveJSON jso
 		g.state.Status = domain.FinishedGameStatus
 	}
 
-	if g.scheduler != nil {
-		g.updateTimers(movedPlayer)
-	}
+	g.updateTimers(movedPlayer)
 
 	return nil
 }
 
+// HandleTimedEvent deals with a player running out of time: in per_move mode a random legal
+// move is made for them, and with a chess clock they lose. Timers from earlier turns are rejected.
 func (g *Game) HandleTimedEvent(eventID string) error {
-	if g.state.Status == domain.FinishedGameStatus {
+	if g.state.Status == domain.FinishedGameStatus || !g.clock.IsCurrentTurn(eventID) {
 		return domain.ErrUserError
 	}
-	position, err := eventIDToPosition(eventID)
-	if err != nil {
-		return domain.ErrUserError
-	}
-	if g.state.MoveNumber%2 != int(position) {
-		return domain.ErrUserError
-	}
+	position := domain.PlayerPositionNumber(g.state.MoveNumber % 2)
 
 	switch g.timeControl {
 	case "per_move":
@@ -159,7 +161,7 @@ func (g *Game) HandleTimedEvent(eventID string) error {
 		g.state.Winner = &opponent
 		g.state.WinningLine = []int{}
 		g.state.Status = domain.FinishedGameStatus
-		g.state.TurnDeadlineUnix = 0
+		g.clock.Stop()
 		return nil
 	}
 
@@ -167,7 +169,11 @@ func (g *Game) HandleTimedEvent(eventID string) error {
 }
 
 func (g *Game) GetPublicState() json.RawMessage {
-	data, _ := json.Marshal(g.state)
+	data, _ := json.Marshal(clientState{
+		gameState:        g.state,
+		TurnDeadlineUnix: g.clock.DeadlineUnix(),
+		ServerNowUnix:    time.Now().Unix(),
+	})
 	return data
 }
 
@@ -175,7 +181,10 @@ func (g *Game) GetPlayerState(_ domain.PlayerPositionNumber) json.RawMessage {
 	return g.GetPublicState()
 }
 
-func (g *Game) GetSaveState() json.RawMessage { return g.GetPublicState() }
+func (g *Game) GetSaveState() json.RawMessage {
+	data, _ := json.Marshal(g.state)
+	return data
+}
 
 func (g *Game) SetGameState(state json.RawMessage) {
 	var s gameState
@@ -186,6 +195,10 @@ func (g *Game) SetGameState(state json.RawMessage) {
 		s.WinningLine = []int{}
 	}
 	g.state = s
+	// When the match rolls back to a checkpoint, the timer must follow the restored turn.
+	if g.state.Status == domain.OpenGameStatus {
+		g.startTurnTimer(g.state.MoveNumber % 2)
+	}
 }
 
 func (g *Game) GetGameStatus() string { return g.state.Status }
@@ -193,33 +206,24 @@ func (g *Game) GetGameStatus() string { return g.state.Status }
 func (g *Game) startTurnTimer(player int) {
 	switch g.timeControl {
 	case "per_move":
-		g.scheduler.Schedule(turnEventID(domain.PlayerPositionNumber(player)),
-			time.Duration(g.timePerMove)*time.Second)
-		g.state.TurnDeadlineUnix = time.Now().Unix() + int64(g.timePerMove)
+		g.clock.StartTurn(time.Duration(g.timePerMove) * time.Second)
 
 	case "chess_clock":
-		remaining := g.state.RemainingTime[player]
-		if remaining <= 0 {
-			opponent := 1 - player
-			g.state.Winner = &opponent
-			g.state.Status = domain.FinishedGameStatus
-			g.state.TurnDeadlineUnix = 0
-			return
-		}
-		g.scheduler.Schedule(turnEventID(domain.PlayerPositionNumber(player)),
-			time.Duration(remaining)*time.Second)
-		g.state.TurnDeadlineUnix = time.Now().Unix() + int64(remaining)
+		// A player already out of time gets an immediate timeout, so the loss goes through
+		// HandleTimedEvent and is saved like any other.
+		remaining := max(0, g.state.RemainingTime[player])
+		g.clock.StartTurn(time.Duration(remaining) * time.Second)
 	}
 }
 
 func (g *Game) updateTimers(movedPlayer int) {
-	g.scheduler.Cancel(turnEventID(domain.PlayerPositionNumber(movedPlayer)))
 	if g.state.Status == domain.FinishedGameStatus {
-		g.state.TurnDeadlineUnix = 0
+		g.clock.Stop()
 		return
 	}
-	if g.timeControl == "chess_clock" {
-		g.state.RemainingTime[movedPlayer] = max(0, int(g.state.TurnDeadlineUnix-time.Now().Unix()))
+	// With no deadline the clock is not running yet, so no time has been used.
+	if deadline := g.clock.DeadlineUnix(); g.timeControl == "chess_clock" && deadline > 0 {
+		g.state.RemainingTime[movedPlayer] = max(0, int(deadline-time.Now().Unix()))
 	}
 	g.startTurnTimer(1 - movedPlayer)
 }
@@ -292,16 +296,4 @@ func (g *Game) availableMoves() []int {
 		}
 	}
 	return moves
-}
-
-func turnEventID(position domain.PlayerPositionNumber) string {
-	return fmt.Sprintf("turn_%d", position)
-}
-
-func eventIDToPosition(eventID string) (domain.PlayerPositionNumber, error) {
-	var position uint64
-	if _, err := fmt.Sscanf(eventID, "turn_%d", &position); err != nil {
-		return 0, fmt.Errorf("invalid event ID: %s", eventID)
-	}
-	return domain.PlayerPositionNumber(position), nil
 }
