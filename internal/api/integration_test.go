@@ -236,10 +236,20 @@ func TestIntegration_lobbyToMatch_persists(t *testing.T) {
 	if err := matchConn.WriteMessage(websocket.TextMessage, []byte(`{"position":4}`)); err != nil {
 		t.Fatalf("write move: %v", err)
 	}
-	// assertWsMessageType blocks until the state-update broadcast is received,
-	// which the match only sends after SaveGameAction returns — so the DB write
-	// is complete before we query.
-	assertWsMessageType(t, matchConn, domain.StateUpdateType)
+	// A new connection is also greeted with the current state and a connection update, in either
+	// order, so read until the state that includes the move. The match only sends that state after
+	// SaveGameAction returns, so the DB write is complete before we query.
+	_ = matchConn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	for {
+		msg := readWsMessage(t, matchConn)
+		var state struct {
+			Board [9]string `json:"board"`
+		}
+		_ = json.Unmarshal(msg.Payload, &state)
+		if msg.Type == domain.StateUpdateType && state.Board[4] == "x" {
+			break
+		}
+	}
 
 	game, err := database.GetGameByGameID(ctx, startPayload.MatchId)
 	if err != nil {
