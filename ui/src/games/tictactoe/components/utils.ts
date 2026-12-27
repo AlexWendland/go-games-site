@@ -4,6 +4,7 @@ export type TicTacToeState = {
   status: "open" | "finished";
   winner: "x" | "o" | "draw" | "";
   turn_deadline_unix: number;
+  server_now_unix?: number;
 };
 
 const WIN_LINES = [
