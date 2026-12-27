@@ -17,4 +17,4 @@ The OpenAPI spec does not list games: settings and moves are opaque JSON, so it 
 
 ## Timers
 
-Games are timer driven. A game schedules its own events through the `domain.EventScheduler` passed to `Initialize`, and must resolve a player's turn when its timer fires (`HandleTimedEvent`).
+Games are timer driven. For a fixed time per turn, use `turnclock.Clock` (see `turnclock/README.md`): attach it to the `domain.EventScheduler` passed to `Initialize`, start a turn after every move, and resolve the player's turn when its timer fires (`HandleTimedEvent`). Each game decides what running out of time means, such as a random legal move or losing the game.
