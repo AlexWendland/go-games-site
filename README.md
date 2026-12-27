@@ -10,7 +10,9 @@ The rewrite of my games site into go. Front end will be in react.
 
 `internal/web` - The go webserver logic.
 
-`internal/api` - The api that actually runs all the game logic.
+`internal/api` - The HTTP API handlers and OpenAPI spec.
+
+`internal/game` - The rules of each game. See its README for how to add a game.
 
 `internal/db` - The code that relates to making changes and updating the database.
 This is mostly auto generated using [sqlc](https://docs.sqlc.dev/en/latest/) and controlled by the migrations directory (powered by [goose](https://pressly.github.io/goose/)) and the queries directory containing the sql that it runs.
